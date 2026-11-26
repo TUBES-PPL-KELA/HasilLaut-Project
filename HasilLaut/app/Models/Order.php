@@ -22,8 +22,14 @@ class Order extends Model
         'subtotal_amount',
         'shipping_cost',
         'total_amount',
+        'status_pesanan',
         'users_id_users',
     ];
+
+    public function reviews()
+    {
+        return $this->hasMany(Review::class, 'orders_id_orders', 'id_orders');
+    }
 
     // ==========================================
     // 4. RELASI ANTAR TABEL (Untuk Riwayat Pesanan)

@@ -8,16 +8,24 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        /* Memastikan kolom kanan selalu bergeser 16rem (256px) sejajar di sebelah kanan sidebar w-64 pada layar desktop */
+        @media (min-width: 1024px) {
+            .sidebar-offset-container {
+                padding-left: 16rem !important;
+            }
+        }
+    </style>
 </head>
 <body class="min-h-screen bg-slate-50 font-sans text-slate-800 antialiased">
 
     <!-- 1. Sidebar Pembeli (lebar w-64) -->
     @include('partials.sidebar-pembeli')
 
-    <!-- 2. Kolom Kanan: Diberi lg:pl-64 sesuai lebar w-64 pada sidebar -->
-    <div class="flex min-h-screen flex-col lg:pl-64">
+    <!-- 2. Kolom Kanan: Diberi padding-left 16rem (256px) agar tidak tertutup sidebar -->
+    <div class="flex min-h-screen flex-col sidebar-offset-container lg:pl-64">
 
-        <!-- Navbar Atas (sesuaikan nama file jika berbeda, misal partials.navbar-pembeli) -->
+        <!-- Navbar Atas -->
         @include('partials.navbar-pembeli')
 
         <!-- Konten Utama -->
@@ -25,7 +33,7 @@
             @yield('content')
         </main>
 
-        <!-- Footer (sesuaikan nama file jika berbeda, misal partials.footer-pembeli) -->
+        <!-- Footer -->
         @include('partials.footer-pembeli')
 
     </div>

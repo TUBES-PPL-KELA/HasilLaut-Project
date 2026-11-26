@@ -13,6 +13,7 @@ use App\Http\Controllers\PencarianIkanController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\FlashSaleController;
 use App\Http\Controllers\CategoryController;
+use App\Http\Controllers\ReviewController;
 
 // Route Modul PBI-01: Manajemen Produk & Stok Gudang
 Route::get('/admin/product', [ProductController::class, 'index'])->name('admin.product.index');
@@ -44,6 +45,10 @@ Route::match(['put', 'patch'], '/pembeli/cart/{id}', [CartController::class, 'up
 Route::delete('/keranjang/hapus/{id}', [CartController::class, 'destroy'])->name('cart.destroy');
 Route::get('/', WelcomeController::class)->name('welcome');
 
+// Rute Langsung Akses Modul Ulasan & Penilaian (PBI-17 / FR-19)
+Route::get('/ulasan', [ReviewController::class, 'landingReview'])->name('ulasan.index');
+Route::get('/pembeli/ulasan', [ReviewController::class, 'landingReview'])->name('pembeli.ulasan.index');
+
 // Pastikan dibungkus middleware auth jika memerlukan login pembeli
 Route::prefix('pembeli')->name('pembeli.')->group(function () {
     Route::get('/katalog', [KatalogController::class, 'index'])->name('katalog');
@@ -52,6 +57,10 @@ Route::prefix('pembeli')->name('pembeli.')->group(function () {
     Route::get('/profile/edit', [PembeliProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profile/update', [PembeliProfileController::class, 'update'])->name('profile.update');
     Route::get('/produk/{id}', [KatalogController::class, 'show'])->name('produk.detail');
+    
+    // Route Modul PBI-17: Penilaian & Ulasan Produk (FR-19)
+    Route::get('/produk/{id}/ulasan', [ReviewController::class, 'index'])->name('produk.reviews');
+    Route::post('/produk/{id}/ulasan', [ReviewController::class, 'store'])->name('produk.reviews.store');
 });
 
 // Route Modul PBI-02: Penyesuaian Stok Defect / Rusak

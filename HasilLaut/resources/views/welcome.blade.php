@@ -147,10 +147,11 @@
             border-radius: 8px;
             font-size: 12px;
             font-weight: 700;
-            transition: background .2s, border-color .2s, transform .2s;
+            transition: background .2s ease, border-color .2s ease, transform .2s ease, box-shadow .2s ease;
         }
 
-        .button:hover { transform: translateY(-1px); }
+        .button:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 7px 18px rgba(0, 0, 0, .2); }
+        .button:focus-visible { outline: 3px solid #9bd5c3; outline-offset: 3px; }
         .button-primary { background: var(--ocean-teal); color: #fff; }
         .button-primary:hover { background: var(--dusty-turq); }
         .button-outline { border-color: rgba(255,255,255,.62); background: rgba(255,255,255,.08); color: #fff; }
@@ -270,9 +271,10 @@
             .site-header { height: 60px; }
             .brand { gap: 8px; font-size: 13px; }
             .brand img { width: 35px; height: 32px; }
-            .header-actions { gap: 7px; }
+            .header-actions { gap: 5px; }
             .header-actions .icon-link:nth-child(2) { display: none; }
-            .buyer-link { height: 34px; padding: 0 11px; }
+            .buyer-link { height: 32px; padding: 0 8px; font-size: 11px; gap: 4px; }
+            .header-inner { width: calc(100% - 16px); }
             .page-content { padding-top: 15px; }
             .hero { min-height: 330px; border-radius: 12px; }
             .hero-content { padding: 27px 20px; }
@@ -298,10 +300,15 @@
                 <span>HASILLAUT</span>
             </a>
             <nav class="header-actions" aria-label="Navigasi utama">
-                <a class="buyer-link" href="{{ route('pembeli.katalog') }}"><i class="bi bi-search"></i> Katalog ikan</a>
+                <a class="buyer-link" href="{{ route('pembeli.pencarian-ikan') }}"><i class="bi bi-search"></i> Cari Produk</a>
+                <a class="buyer-link" href="{{ route('ulasan.index') }}" title="Lihat Ulasan & Penilaian Produk"><i class="bi bi-star-fill" style="color: #f59e0b;"></i> Ulasan</a>
                 <a class="icon-link" href="{{ route('pembeli.cart') }}" aria-label="Keranjang Belanja"><i class="bi bi-cart3"></i></a>
-                <a class="icon-link" href="{{ route('pembeli.profile.edit') }}" aria-label="Pengaturan Profil & Alamat"><i class="bi bi-gear"></i></a>
-                <a class="buyer-link" href="{{ route('pembeli.profile.edit') }}"><i class="bi bi-person"></i> Pembeli</a>
+                @auth
+                    <a class="icon-link" href="{{ route('pembeli.profile.edit') }}" aria-label="Pengaturan Profil & Alamat"><i class="bi bi-gear"></i></a>
+                    <a class="buyer-link" href="{{ route('pembeli.profile.edit') }}"><i class="bi bi-person-check"></i> {{ Auth::user()->name }}</a>
+                @else
+                    <a class="buyer-link" href="{{ route('pembeli.katalog') }}"><i class="bi bi-person"></i> Area Pembeli</a>
+                @endauth
             </nav>
         </div>
     </header>
@@ -318,8 +325,8 @@
                 <h1 id="hero-title">Ikan Segar Langsung dari Nelayan, Pesisir ke Dapur Anda</h1>
                 <p>Dapatkan produk laut berkualitas tanpa perantara. Setiap pembelian Anda membantu mewujudkan kesejahteraan dan harga yang adil bagi nelayan tradisional Indonesia.</p>
                 <div class="hero-buttons">
-                    <a class="button button-primary" href="{{ route('pembeli.katalog') }}" data-testid="landing-primary-cta">Beli Ikan Segar <i class="bi bi-arrow-right"></i></a>
-                    <a class="button button-outline" href="{{ route('pembeli.katalog') }}" data-testid="landing-catalog-cta">Jelajahi Katalog</a>
+                    <a class="button button-primary" href="#produk-unggulan" data-testid="landing-primary-cta">Beli Ikan Segar <i class="bi bi-arrow-right"></i></a>
+                    <a class="button button-outline" href="#produk-unggulan" data-testid="landing-catalog-cta">Jelajahi Katalog</a>
                 </div>
             </div>
         </section>
@@ -327,21 +334,21 @@
         <section id="tentang" class="stats" aria-label="Hasil dan layanan HasilLaut">
             <article class="stat-card">
                 <span class="stat-icon"><i class="bi bi-basket2-fill"></i></span>
-                <h2>12.5+ Ton</h2>
-                <strong>Total Ikan Terjual</strong>
-                <p>Hasil tangkapan segar yang berhasil didistribusikan langsung dari HasilLaut Hub ke konsumen.</p>
+                <h2>{{ ($stats['total_stok_kg'] ?? 0) > 0 ? number_format($stats['total_stok_kg'], 0, ',', '.') . ' kg' : '0 kg' }}</h2>
+                <strong>Total Stok Tangkapan Aktif</strong>
+                <p>Ikan segar yang siap didistribusikan langsung dari HasilLaut Hub pesisir ke konsumen.</p>
             </article>
             <article class="stat-card">
                 <span class="stat-icon"><i class="bi bi-people-fill"></i></span>
-                <h2>450+</h2>
-                <strong>Nelayan Terhubung</strong>
-                <p>Nelayan tradisional pesisir yang telah menjadi mitra dan mendapatkan harga jual adil.</p>
+                <h2>{{ ($stats['total_nelayan'] ?? 0) > 0 ? number_format($stats['total_nelayan'], 0, ',', '.') : '0' }}</h2>
+                <strong>Mitra Terhubung</strong>
+                <p>Mitra nelayan dan pengelola pesisir yang terdata dalam sistem HasilLaut.</p>
             </article>
             <article class="stat-card">
                 <span class="stat-icon"><i class="bi bi-shield-fill-check"></i></span>
-                <h2>100%</h2>
-                <strong>Jaminan Rantai Cold Chain</strong>
-                <p>Pengemasan berpendingin standar menjaga kesegaran ikan hingga tiba di lokasi Anda.</p>
+                <h2>{{ ($stats['total_produk'] ?? 0) > 0 ? number_format($stats['total_produk'], 0, ',', '.') : '0' }}</h2>
+                <strong>Varian Produk Laut</strong>
+                <p>Pilihan tangkapan ikan dan komoditas laut berkualitas standar cold chain.</p>
             </article>
         </section>
 
@@ -357,16 +364,17 @@
                 @forelse($topTrendProducts as $product)
                     <article class="product-card" data-testid="top-trend-product">
                         <div class="product-image">
-                            @if($product->image)
-                                <img src="{{ asset('storage/' . $product->image) }}" alt="{{ $product->name }}" loading="lazy">
-                            @else
-                                <img src="https://images.unsplash.com/photo-1753537358141-a72fbfea529c?auto=format&fit=crop&w=900&q=85" alt="{{ $product->name }}" loading="lazy">
-                            @endif
+                            @php
+                                $imageUrl = $product->image
+                                    ? (\Illuminate\Support\Str::startsWith($product->image, ['http://', 'https://']) ? $product->image : asset('storage/' . $product->image))
+                                    : 'https://images.unsplash.com/photo-1753537358141-a72fbfea529c?auto=format&fit=crop&w=900&q=85';
+                            @endphp
+                            <img src="{{ $imageUrl }}" alt="{{ $product->name }}" loading="lazy" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1753537358141-a72fbfea529c?auto=format&fit=crop&w=900&q=85';">
                             <span class="product-tag">Top Tren</span>
                         </div>
                         <div class="product-body">
                             <h3>{{ $product->name }}</h3>
-                            <span class="product-origin"><i class="bi bi-geo-alt-fill"></i> Hub Pangandaran</span>
+                            <span class="product-origin"><i class="bi bi-geo-alt-fill"></i> {{ $product->hub_name ?: 'Hub Pangandaran' }}</span>
                             <p class="product-price">Rp {{ number_format($product->price, 0, ',', '.') }} / kg</p>
                             <div class="product-bottom">
                                 <span class="seller">Stok: {{ number_format($product->available_stock, 0, ',', '.') }} kg</span>
