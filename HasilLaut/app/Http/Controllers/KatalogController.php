@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\FlashSaleItem;
 use App\Models\Product;
 
+
 class KatalogController extends Controller
 {
     public function index(Request $request, PencarianIkanController $pencarianController)
@@ -110,61 +111,50 @@ class KatalogController extends Controller
         $product = Product::with([
             'category',
             'inventoryBatches' => function ($query) {
-                $query->where('stock', '>', 0)->orderBy('received_date', 'asc');
+                $query->where('stock', '>', 0)
+                    ->orderBy('incoming_date', 'asc');
             }
         ])->findOrFail($id);
 
-        // Cek apakah halaman dibuka dari kartu Flash Sale (?flash_sale_item_id=...)
-        $flashSaleItem = null;
-        if ($request->filled('flash_sale_item_id')) {
-            $flashSaleItem = FlashSaleItem::with(['inventoryBatch', 'discount'])
-                ->where('id_flash_sale_item', $request->query('flash_sale_item_id'))
-                ->where('stock', '>', 0)
-                ->whereHas('inventoryBatch', function ($q) use ($product) {
-                    $q->where('product_id_product', $product->id_product)
-                      ->where('stock', '>', 0);
-                })
-                ->first();
+        // Ambil info flash sale untuk produk ini (jika ada batch yang sedang flash sale aktif)
+        $flashSaleItem = FlashSaleItem::with('discount')
+            ->where('stock', '>', 0)
+            ->whereHas('inventoryBatch', function ($q) use ($id) {
+                $q->where('product_id_product', $id)
+                    ->where('stock', '>', 0);
+            })
+            ->first();
+
+        // Hitung total stok fisik tersedia
+        $totalBatchStock = (float) $product->inventoryBatches->sum('stock');
+        $promoStock = $flashSaleItem ? (float) $flashSaleItem->stock : 0;
+        $availableStock = max(0, $totalBatchStock - $promoStock);
+
+        // Tentukan harga akhir dan harga coret
+        $finalPrice = $product->price;
+        $originalPrice = null;
+        $discountPercent = 0;
+
+        if ($flashSaleItem && $flashSaleItem->discount) {
+            $discountPercent = (int) $flashSaleItem->discount->percent;
+            $originalPrice = $product->price;
+            $finalPrice = round($product->price * (1 - ($discountPercent / 100)));
         }
 
-        // Hitung stok tersedia dan tanggal masuk gudang (FIFO / Batch Flash Sale)
-        if ($flashSaleItem) {
-            $availableStock = (float) $flashSaleItem->stock;
-            $receivedDate = $flashSaleItem->inventoryBatch->received_date ?? null;
-        } else {
-            $activeFlashSaleStockByBatch = FlashSaleItem::whereIn(
-                'inventory_batches_id_inventory_batches',
-                $product->inventoryBatches->pluck('id_inventory_batches')
-            )->where('stock', '>', 0)->pluck('stock', 'inventory_batches_id_inventory_batches');
-
-            $availableStock = (float) $product->inventoryBatches->sum(function ($batch) use ($activeFlashSaleStockByBatch) {
-                $promoQty = (float) ($activeFlashSaleStockByBatch[$batch->id_inventory_batches] ?? 0);
-                return max(0, (float) $batch->stock - $promoQty);
-            });
-
-            $regularBatch = $product->inventoryBatches->first(function ($batch) use ($activeFlashSaleStockByBatch) {
-                $promoQty = (float) ($activeFlashSaleStockByBatch[$batch->id_inventory_batches] ?? 0);
-                return ((float) $batch->stock - $promoQty) > 0;
-            });
-            $receivedDate = $regularBatch ? $regularBatch->received_date : null;
-        }
-
-        // Ambil 4 produk rekomendasi lainnya beserta stoknya
-        $relatedProducts = Product::with('inventoryBatches')
+        // Ambil produk terkait dalam kategori yang sama sebagai rekomendasi
+        $relatedProducts = Product::with(['category', 'inventoryBatches'])
+            ->where('categories_id_categories', $product->categories_id_categories)
             ->where('id_product', '!=', $product->id_product)
-            ->latest()
             ->take(4)
-            ->get()
-            ->map(function ($rel) {
-                $rel->available_stock = (float) $rel->inventoryBatches->sum('stock');
-                return $rel;
-            });
+            ->get();
 
-        return view('pembeli.detail-produk', compact(
+        return view('pembeli.detail', compact(
             'product',
             'flashSaleItem',
             'availableStock',
-            'receivedDate',
+            'finalPrice',
+            'originalPrice',
+            'discountPercent',
             'relatedProducts'
         ));
     }
