@@ -20,7 +20,7 @@ class WelcomeController extends Controller
                 'stock'
             )
             ->latest('id_product')
-            ->limit(3)
+            ->limit(6)
             ->get();
 
         // Data statistik dinamis terhubung ke DB (real-time, aman & anggun meski data DB kosong)

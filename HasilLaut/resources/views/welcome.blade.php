@@ -147,10 +147,11 @@
             border-radius: 8px;
             font-size: 12px;
             font-weight: 700;
-            transition: background .2s, border-color .2s, transform .2s;
+            transition: background .2s ease, border-color .2s ease, transform .2s ease, box-shadow .2s ease;
         }
 
-        .button:hover { transform: translateY(-1px); }
+        .button:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 7px 18px rgba(0, 0, 0, .2); }
+        .button:focus-visible { outline: 3px solid #9bd5c3; outline-offset: 3px; }
         .button-primary { background: var(--ocean-teal); color: #fff; }
         .button-primary:hover { background: var(--dusty-turq); }
         .button-outline { border-color: rgba(255,255,255,.62); background: rgba(255,255,255,.08); color: #fff; }
@@ -363,9 +364,10 @@
             .site-header { height: 60px; }
             .brand { gap: 8px; font-size: 13px; }
             .brand img { width: 35px; height: 32px; }
-            .header-actions { gap: 7px; }
+            .header-actions { gap: 5px; }
             .header-actions .icon-link:nth-child(2) { display: none; }
-            .buyer-link { height: 34px; padding: 0 11px; }
+            .buyer-link { height: 32px; padding: 0 8px; font-size: 11px; gap: 4px; }
+            .header-inner { width: calc(100% - 16px); }
             .page-content { padding-top: 15px; }
             .hero { min-height: 330px; border-radius: 12px; }
             .hero-content { padding: 27px 20px; }
@@ -391,10 +393,33 @@
                 <span>HASILLAUT</span>
             </a>
             <nav class="header-actions" aria-label="Navigasi utama">
-                <a class="buyer-link" href="{{ route('pembeli.pencarian-ikan') }}"><i class="bi bi-search"></i> Cari Produk</a>
-                <a class="icon-link" href="#produk-unggulan" aria-label="Lihat produk unggulan"><i class="bi bi-bell"></i></a>
-                <a class="icon-link" href="#tentang" aria-label="Tentang HasilLaut"><i class="bi bi-gear"></i></a>
-                <a class="buyer-link" href="{{ route('pembeli.cart') }}"><i class="bi bi-person"></i> Pembeli</a>
+                <a class="buyer-link" href="{{ route('pembeli.katalog') }}"><i class="bi bi-search"></i> Cari Produk</a>
+                <a class="buyer-link" href="{{ route('ulasan.index') }}" title="Lihat Ulasan & Penilaian Produk"><i class="bi bi-star-fill" style="color: #f59e0b;"></i> Ulasan</a>
+                <a class="icon-link" href="{{ route('pembeli.cart') }}" aria-label="Keranjang Belanja"><i class="bi bi-cart3"></i></a>
+
+                @guest
+                    <a class="buyer-link" href="{{ route('login') }}"><i class="bi bi-box-arrow-in-right"></i> Masuk</a>
+                    <a class="buyer-link" href="{{ route('register') }}" style="background: var(--midnight-teal); color: #fff; border-color: var(--midnight-teal);"><i class="bi bi-person-plus"></i> Daftar</a>
+                    <a class="buyer-link" href="{{ route('pembeli.katalog') }}"><i class="bi bi-person"></i> Area Pembeli</a>
+                @endguest
+
+                @auth
+                    @if(Auth::user()->role === 'pembeli')
+                        <a class="icon-link" href="{{ route('pembeli.profile.edit') }}" aria-label="Pengaturan Profil & Alamat"><i class="bi bi-gear"></i></a>
+                        <a class="buyer-link" href="{{ route('pembeli.profile.edit') }}"><i class="bi bi-person-check"></i> {{ Auth::user()->name }}</a>
+                    @elseif(Auth::user()->role === 'admin')
+                        <a class="buyer-link" href="{{ route('admin.dashboard') }}"><i class="bi bi-speedometer2"></i> Dashboard Admin</a>
+                    @elseif(Auth::user()->role === 'kurir')
+                        <a class="buyer-link" href="{{ route('kurir.tugas') }}"><i class="bi bi-truck"></i> Tugas Kurir</a>
+                    @endif
+
+                    <form action="{{ route('logout') }}" method="POST" style="margin:0;">
+                        @csrf
+                        <button type="submit" class="buyer-link" style="cursor:pointer; color:#b91c1c; border-color:#fecaca;">
+                            <i class="bi bi-box-arrow-right"></i> Keluar
+                        </button>
+                    </form>
+                @endauth
             </nav>
         </div>
     </header>
@@ -502,26 +527,27 @@
                     <h2 id="products-title">Produk Unggulan Hari Ini</h2>
                     <p>Tangkapan segar terbaik yang masuk melalui HasilLaut Hub pesisir.</p>
                 </div>
-                <a class="text-link" href="#produk-unggulan">Lihat semua <i class="bi bi-arrow-right"></i></a>
+                <a class="text-link" href="{{ route('pembeli.katalog') }}">Lihat semua <i class="bi bi-arrow-right"></i></a>
             </div>
             <div class="product-grid" data-testid="top-trend-products">
                 @forelse($topTrendProducts as $product)
                     <article class="product-card" data-testid="top-trend-product">
                         <div class="product-image">
-                            @if($product->image)
-                                <img src="{{ asset('storage/' . $product->image) }}" alt="{{ $product->name }}" loading="lazy">
-                            @else
-                                <img src="https://images.unsplash.com/photo-1753537358141-a72fbfea529c?auto=format&fit=crop&w=900&q=85" alt="{{ $product->name }}" loading="lazy">
-                            @endif
+                            @php
+                                $imageUrl = $product->image
+                                    ? (\Illuminate\Support\Str::startsWith($product->image, ['http://', 'https://']) ? $product->image : asset('storage/' . $product->image))
+                                    : 'https://images.unsplash.com/photo-1753537358141-a72fbfea529c?auto=format&fit=crop&w=900&q=85';
+                            @endphp
+                            <img src="{{ $imageUrl }}" alt="{{ $product->name }}" loading="lazy" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1753537358141-a72fbfea529c?auto=format&fit=crop&w=900&q=85';">
                             <span class="product-tag">Top Tren</span>
                         </div>
                         <div class="product-body">
                             <h3>{{ $product->name }}</h3>
-                            <span class="product-origin"><i class="bi bi-geo-alt-fill"></i> Hub Pangandaran</span>
+                            <span class="product-origin"><i class="bi bi-geo-alt-fill"></i> {{ $product->hub_name ?: 'Hub Pangandaran' }}</span>
                             <p class="product-price">Rp {{ number_format($product->price, 0, ',', '.') }} / kg</p>
                             <div class="product-bottom">
                                 <span class="seller">Stok: {{ number_format($product->available_stock, 0, ',', '.') }} kg</span>
-                                <a class="buy-link" href="{{ route('pembeli.cart') }}">Beli Sekarang</a>
+                                <a class="buy-link" href="{{ route('pembeli.produk.detail', $product->id_product) }}">Beli Sekarang</a>
                             </div>
                         </div>
                     </article>
