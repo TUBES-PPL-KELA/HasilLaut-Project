@@ -247,14 +247,22 @@
                                         </span>
                                     </td>
 
+                                    @php
+                                        $assignedCourierName = optional(optional(optional($order->shipment)->kurirDetail)->user)->name;
+                                    @endphp
                                     <td class="py-4 px-5 align-top text-right">
                                         @if($shipmentStatus === 'delivered')
                                             <span class="text-xs font-semibold text-emerald-600">Transaksi Sukses</span>
                                         @elseif($shipmentStatus === 'picked_up' || ($shipmentStatus === 'assigned' && !is_null($assignedAt)))
-                                            <a href="{{ route('admin.orders.index', ['tab' => $activeTab, 'selected' => $order->id_orders]) }}"
-                                               class="text-xs font-medium text-slate-500 hover:text-slate-800 underline">
-                                                Atur / Detail Kurir
-                                            </a>
+                                            <div class="flex flex-col items-end gap-0.5">
+                                                <span class="text-xs font-semibold text-slate-700">
+                                                    Kurir: {{ $assignedCourierName ?? 'Belum ditetapkan' }} (On Duty)
+                                                </span>
+                                                <a href="{{ route('admin.orders.index', ['tab' => $activeTab, 'selected' => $order->id_orders]) }}"
+                                                   class="text-[11px] font-medium text-slate-400 hover:text-slate-700 underline">
+                                                    Atur / Detail Kurir
+                                                </a>
+                                            </div>
                                         @else
                                             <a href="{{ route('admin.orders.index', ['tab' => $activeTab, 'selected' => $order->id_orders]) }}"
                                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition">
@@ -294,8 +302,9 @@
                             $defaultStage = 'ready_for_pickup';
                         }
                     }
-
                     $selectedOrderCode = $selectedOrder->order_number ?: '#ORD-' . $selectedOrder->id_orders;
+                    $selectedCourierId = old('kurir_detail_id', optional($selectedOrder->shipment)->kurir_detail_id);
+                    $noAvailableCouriers = ($availableCourierCount ?? 0) === 0 && empty($selectedCourierId);
                 @endphp
 
                 <div class="rounded-2xl border-2 border-dashed border-emerald-300 bg-[#F4FBF7] p-6">
@@ -305,8 +314,12 @@
                             Panel Aksi Admin: Proses Pengemasan & Penetapan Kurir untuk Pesanan {{ $selectedOrderCode }}
                         </h3>
                     </div>
-
-                    <form action="{{ route('admin.orders.update-operational', $selectedOrder->id_orders) }}"
+                        @if($noAvailableCouriers)
+                        <div class="mb-4 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+                            ⚠️ Semua kurir internal sedang bertugas di jalan (tidak ada kurir yang <strong>Available</strong>). Harap tunggu hingga salah satu kurir menyelesaikan pengantaran.
+                        </div>
+                    @endif
+                        <form action="{{ route('admin.orders.update-operational', $selectedOrder->id_orders) }}"
                           method="POST"
                           class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
                         @csrf
@@ -343,20 +356,23 @@
                                 Tetapkan Kurir Internal (Available)
                             </label>
                             <select id="kurir_detail_id"
-                                    name="kurir_detail_id"
-                                    class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-800 focus:outline-none focus:border-emerald-500">
-                                <option value="">-- Pilih Kurir Internal --</option>
-                                @foreach($couriers as $courier)
-                                    @php
-                                        $courierName = optional($courier->user)->name ?? 'Kurir #' . $courier->id_kurir_detail;
-                                        $courierStatusLabel = ucfirst($courier->status ?? 'available');
-                                    @endphp
-                                    <option value="{{ $courier->id_kurir_detail }}"
-                                            {{ (string) old('kurir_detail_id') === (string) $courier->id_kurir_detail ? 'selected' : '' }}>
-                                        {{ $courierName }} ({{ $courier->vehicle_number }} - {{ $courierStatusLabel }})
-                                    </option>
-                                @endforeach
-                            </select>
+                                name="kurir_detail_id"
+                                {{ $noAvailableCouriers ? 'disabled' : '' }}
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-800 focus:outline-none focus:border-emerald-500 disabled:bg-slate-100 disabled:text-slate-400">
+                            <option value="">
+                                {{ $noAvailableCouriers ? '-- Tidak ada kurir tersedia saat ini --' : '-- Pilih Kurir Internal --' }}
+                            </option>
+                            @foreach($couriers as $courier)
+                                @php
+                                    $courierName = optional($courier->user)->name ?? 'Kurir #' . $courier->id_kurir_detail;
+                                    $statusText = $courier->status === 'available' ? 'Ready' : 'On Duty';
+                                @endphp
+                                <option value="{{ $courier->id_kurir_detail }}"
+                                        {{ (string) $selectedCourierId === (string) $courier->id_kurir_detail ? 'selected' : '' }}>
+                                    {{ $courierName }} ({{ $courier->vehicle_number }} - {{ $statusText }})
+                                </option>
+                            @endforeach
+                        </select>
                         </div>
 
                         {{-- Tombol Simpan --}}
