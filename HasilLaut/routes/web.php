@@ -183,7 +183,7 @@ Route::middleware(['auth', 'role:kurir'])->group(function () {
         ->whereNumber('order')
         ->name('kurir.tugas.show');
     Route::post('/kurir/tugas-pengiriman/{order}/status', [KurirDeliveryController::class, 'updateStatus'])
-        ->whereNumber('order')
+        ->whereNumber('order') 
         ->name('kurir.tugas.update-status');
 
     // API Tugas & Notifikasi Kurir
