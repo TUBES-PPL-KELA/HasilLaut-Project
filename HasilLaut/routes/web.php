@@ -65,3 +65,20 @@ Route::get('/pesanan/status', [CheckoutController::class, 'status'])->name('pemb
 
 // Route Webhook Midtrans (PBI-15 & PBI-02 FIFO)
 Route::post('/midtrans/webhook', [CheckoutController::class, 'webhook'])->name('midtrans.webhook');
+
+use App\Http\Controllers\OrderPackingController;
+
+// Route Modul PBI-05: Manajemen Penyiapan & Pengemasan Pesanan
+Route::prefix('admin/pesanan-masuk')->name('admin.packing.')->group(function () {
+    Route::get('/', [OrderPackingController::class, 'index'])->name('index');
+    Route::get('/{id}/packing', [OrderPackingController::class, 'show'])->whereNumber('id')->name('show');
+    Route::post('/{id}/packing', [OrderPackingController::class, 'markAsPacked'])->whereNumber('id')->name('update');
+});
+
+use App\Http\Controllers\OrderMonitoringController;
+
+// Route Modul PBI-07: Pemantauan Operasional Pesanan
+Route::prefix('admin/monitoring-pesanan')->name('admin.monitoring.')->group(function () {
+    Route::get('/', [OrderMonitoringController::class, 'index'])->name('index');
+    Route::get('/{id}', [OrderMonitoringController::class, 'show'])->whereNumber('id')->name('show');
+});

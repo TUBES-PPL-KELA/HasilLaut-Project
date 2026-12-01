@@ -113,20 +113,32 @@
             </a>
         </div>
 
-        <!-- Grup: Transaksi & Armada -->
+       <!-- Grup: Transaksi & Armada -->
         <div class="space-y-1">
             <h3 class="sidebar-group-title px-3 text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2.5 whitespace-nowrap">
                 Transaksi & Armada
             </h3>
-            <a href="#" title="Pesanan Masuk"
-                class="sidebar-link flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-xl hover:bg-gray-50 transition">
-                <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            @php
+                $isPackingActive = request()->routeIs('admin.packing.*');
+            @endphp
+            <a href="{{ route('admin.packing.index') }}" title="Pesanan Masuk & Pengemasan"
+                class="sidebar-link flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl transition {{ $isPackingActive ? 'font-bold text-[#013137] bg-[#215E68]/10 border border-[#215E68]/20' : 'font-medium text-gray-600 hover:bg-gray-50' }}">
+                <svg class="w-5 h-5 flex-shrink-0 {{ $isPackingActive ? 'text-[#215E68]' : '' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
                 </svg>
                 <span class="sidebar-label truncate">Pesanan Masuk</span>
+                @php
+                $isMonitoringActive = request()->routeIs('admin.monitoring.*');
+            @endphp
+            <a href="{{ route('admin.monitoring.index') }}" title="Monitoring Pesanan"
+                class="sidebar-link flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl transition {{ $isMonitoringActive ? 'font-bold text-[#013137] bg-[#215E68]/10 border border-[#215E68]/20' : 'font-medium text-gray-600 hover:bg-gray-50' }}">
+                <svg class="w-5 h-5 flex-shrink-0 {{ $isMonitoringActive ? 'text-[#215E68]' : '' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                </svg>
+                <span class="sidebar-label truncate">Monitoring Pesanan</span>
+            </a>
             </a>
         </div>
-    </nav>
 
     <!-- Kartu Profil Admin -->
     <div class="p-3 border-t border-gray-100 flex-shrink-0">
