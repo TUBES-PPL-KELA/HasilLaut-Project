@@ -113,13 +113,18 @@
             </a>
         </div>
 
+        @php
+            $isOrdersActive = request()->routeIs('admin.orders.*');
+        @endphp
+
         <!-- Grup: Transaksi & Armada -->
         <div class="space-y-1">
             <h3 class="sidebar-group-title px-3 text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2.5 whitespace-nowrap">
                 Transaksi & Armada
             </h3>
-            <a href="#" title="Pesanan Masuk"
-                class="sidebar-link flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-xl hover:bg-gray-50 transition">
+            <a href="{{ \Illuminate\Support\Facades\Route::has('admin.orders.index') ? route('admin.orders.index') : '#' }}"
+                title="Pesanan Masuk"
+                class="sidebar-link flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl transition {{ $isOrdersActive ? 'font-bold text-teal-800 bg-teal-50 border border-teal-100' : 'font-medium text-gray-600 hover:bg-gray-50' }}">
                 <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
                 </svg>

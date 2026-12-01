@@ -38,4 +38,8 @@ class OrderItem extends Model
     {
         return (float) ($this->quantity ?? 0) * (float) ($this->price ?? 0);
     }
+    public function flashSaleItem()
+    {
+        return $this->belongsTo(FlashSaleItem::class, 'flash_sale_item_id', 'id_flash_sale_item');
+    }
 }

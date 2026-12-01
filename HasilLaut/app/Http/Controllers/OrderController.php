@@ -27,9 +27,15 @@ class OrderController extends Controller
             'user',
             'pembeliDetail',
             'payment',
-            'shipment',
+            'shipment.kurirDetail.user', // <-- tambah relasi kurir agar nama kurir bisa tampil
             'orderItems.product',
-        ])->latest('id_orders');
+        ])
+        ->whereHas('payment', function ($q) {
+            // Hanya tampilkan pesanan digital yang sudah Lunas, ATAU metode COD
+            $q->whereIn('status', ['paid', 'settlement', 'capture', 'lunas'])
+            ->orWhere('payment_method', 'COD');
+        })
+        ->latest('id_orders');
 
         $allOrdersForCount = (clone $ordersQuery)->get();
 
@@ -80,20 +86,29 @@ class OrderController extends Controller
             $selectedOrder = $orders->first() ?? $allOrdersForCount->first();
         }
 
-        $couriers = KurirDetail::with('user')
-            ->where(function ($query) {
-                $query->whereNull('status')
-                    ->orWhere('status', '!=', 'offline');
-            })
+        // Ambil hanya kurir yang sedang available (Ready)
+        $availableCouriers = KurirDetail::with('user')
+            ->available()
             ->orderBy('id_kurir_detail')
             ->get();
+
+        $availableCourierCount = $availableCouriers->count();
+        $couriers = $availableCouriers;
+
+        // Jika pesanan yang sedang dipilih sudah punya kurir (status busy), tetap tampilkan kurir itu di dropdown
+        $assignedCourier = optional(optional($selectedOrder)->shipment)->kurirDetail;
+        if ($assignedCourier && !$couriers->contains('id_kurir_detail', $assignedCourier->id_kurir_detail)) {
+            $assignedCourier->load('user');
+            $couriers = $couriers->prepend($assignedCourier);
+        }
 
         return view('admin.order.index', compact(
             'orders',
             'counts',
             'activeTab',
             'selectedOrder',
-            'couriers'
+            'couriers',
+            'availableCourierCount'
         ));
     }
 
@@ -164,7 +179,18 @@ class OrderController extends Controller
         $stage = $validated['operational_stage'];
         $courierId = $validated['kurir_detail_id'] ?? null;
 
-        // Skenario alternatif: cek status kurir (misal sedang offline)
+        $currentCourierId = optional($order->shipment)->kurir_detail_id;
+
+        // 1. Cek pembayaran: pesanan non-COD wajib sudah Lunas
+        $isCod = strtoupper((string) optional($order->payment)->payment_method) === 'COD';
+        $isPaid = in_array(strtolower((string) optional($order->payment)->status), ['paid', 'settlement', 'capture', 'lunas'], true);
+        if (!$isCod && !$isPaid) {
+            return back()
+                ->withInput()
+                ->with('error_popup', 'Pesanan pembayaran digital belum lunas dan tidak dapat ditugaskan ke kurir.');
+        }
+
+        // 2. Cek ketersediaan kurir (tolak jika offline atau sedang busy di pesanan lain)
         $courier = null;
         if ($courierId) {
             $courier = KurirDetail::with('user')->find($courierId);
@@ -174,11 +200,18 @@ class OrderController extends Controller
                     ->with('error_popup', 'Data kurir tidak ditemukan. Silakan muat ulang halaman dan pilih kurir lain.');
             }
 
+            $courierName = optional($courier->user)->name ?? "Kurir #{$courier->id_kurir_detail}";
+
             if ($courier->status === 'offline') {
-                $courierName = optional($courier->user)->name ?? "Kurir #{$courier->id_kurir_detail}";
                 return back()
                     ->withInput()
                     ->with('error_popup', "{$courierName} sedang berstatus Offline dan tidak dapat ditugaskan saat ini.");
+            }
+
+            if ($courier->status === 'busy' && (int) $courier->id_kurir_detail !== (int) $currentCourierId) {
+                return back()
+                    ->withInput()
+                    ->with('error_popup', "{$courierName} sedang mengantar pesanan lain (Busy). Silakan pilih kurir yang tersedia.");
             }
         }
 
@@ -190,28 +223,50 @@ class OrderController extends Controller
                 'orders_id_orders' => $order->id_orders,
             ]);
 
+            $previousCourierId = $shipment->kurir_detail_id;
             $shipment->orders_id_orders = $order->id_orders;
 
+            // 3. Simpan status shipment, kurir_detail_id, dan sinkronkan status_pesanan
             if ($stage === 'ready_for_pickup') {
                 $shipment->status = 'assigned';
                 $shipment->assigned_at = null;
+                $shipment->kurir_detail_id = null;
+                $order->status_pesanan = 'Produk Disiapkan';
             } elseif ($stage === 'assigned') {
                 $shipment->status = 'assigned';
                 $shipment->assigned_at = $shipment->assigned_at ?? $now;
+                $shipment->kurir_detail_id = $courier->id_kurir_detail;
+                $order->status_pesanan = 'Menunggu Kurir';
             } elseif ($stage === 'picked_up') {
                 $shipment->status = 'picked_up';
                 $shipment->assigned_at = $shipment->assigned_at ?? $now;
                 $shipment->picked_up_at = $shipment->picked_up_at ?? $now;
+                $shipment->kurir_detail_id = $courier->id_kurir_detail;
+                $order->status_pesanan = 'Dalam Pengiriman';
             } elseif ($stage === 'delivered') {
                 $shipment->status = 'delivered';
                 $shipment->assigned_at = $shipment->assigned_at ?? $now;
                 $shipment->picked_up_at = $shipment->picked_up_at ?? $now;
                 $shipment->delivered_at = $shipment->delivered_at ?? $now;
+                $shipment->kurir_detail_id = $courier->id_kurir_detail;
+                $order->status_pesanan = 'Selesai';
+
+                // Jika COD dan sudah diterima, pembayaran otomatis jadi paid
+                if ($isCod && $order->payment) {
+                    $order->payment->status = 'paid';
+                    $order->payment->save();
+                }
             }
 
             $shipment->save();
+            $order->save();
 
-            // Update status kurir sesuai tahap pengiriman jika kurir dipilih
+            // 4. Jika kurir diganti/dibatalkan, bebaskan kurir lama jadi available lagi
+            if ($previousCourierId && (int) $previousCourierId !== (int) $shipment->kurir_detail_id) {
+                KurirDetail::where('id_kurir_detail', $previousCourierId)->update(['status' => 'available']);
+            }
+
+            // 5. Kunci kurir baru jadi busy, atau buka jadi available jika sudah delivered
             if ($courier) {
                 if ($stage === 'delivered') {
                     $courier->status = 'available';

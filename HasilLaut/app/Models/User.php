@@ -24,4 +24,8 @@ class User extends Authenticatable
         'password',
         'remember_token',
     ];
+    public function kurirDetail()
+    {
+        return $this->hasOne(KurirDetail::class, 'users_id_users', 'id_users');
+    }
 }
