@@ -110,7 +110,12 @@
             </a>
         </div>
 
+        @php
+            $isOrdersActive = request()->routeIs('admin.orders.*');
+        @endphp
+
         <!-- Grup: Transaksi & Armada -->
+         <!-- Grup: Transaksi & Armada -->
         <div class="space-y-1">
             <h3 class="sidebar-group-title px-3 text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2.5 whitespace-nowrap">
                 Transaksi & Armada

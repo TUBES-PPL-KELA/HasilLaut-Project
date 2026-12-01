@@ -28,4 +28,9 @@ class KurirDetail extends Model
     {
         return $this->hasMany(Shipment::class, 'kurir_detail_id', 'id_kurir_detail');
     }
+
+    public function scopeAvailable($query)
+    {
+        return $query->where('status', 'available');
+    }
 }

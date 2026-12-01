@@ -28,6 +28,7 @@ class Order extends Model
         'is_pangandaran_area' => 'boolean',
         'subtotal_amount' => 'decimal:2',
         'shipping_cost' => 'decimal:2',
+        'status_pesanan' ,
         'total_amount' => 'decimal:2',
         'kurir_latitude' => 'decimal:8',
         'kurir_longitude' => 'decimal:8',
