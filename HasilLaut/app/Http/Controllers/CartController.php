@@ -230,19 +230,9 @@ class CartController extends Controller
             ]);
         }
 
+        // Langsung arahkan ke checkout jika tombol "Beli Sekarang" ditekan
         if ($request->input('redirect_to') === 'checkout') {
-            $price = ($flashSaleId && isset($flashSale))
-                ? ($flashSale->flash_sale_price ?? $flashSale->price ?? $flashSale->harga ?? 0)
-                : ($product->price ?? 0);
-
-            session()->put('direct_checkout', [
-                'product_id' => $request->product_id,
-                'flash_sale_item_id' => $flashSaleId,
-                'quantity' => $qty,
-                'price' => $price,
-            ]);
-
-            return redirect('/pembeli/checkout');
+            return redirect()->route('pembeli.checkout.index');
         }
 
         return back()->with('success', 'Produk berhasil ditambahkan ke keranjang!');
