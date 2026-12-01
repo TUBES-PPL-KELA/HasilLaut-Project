@@ -18,6 +18,7 @@ class Order extends Model
         'subtotal_amount',
         'shipping_cost',
         'total_amount',
+        'status_pesanan',
         'kurir_latitude',
         'kurir_longitude',
         'users_id_users',
@@ -32,6 +33,11 @@ class Order extends Model
         'kurir_latitude' => 'decimal:8',
         'kurir_longitude' => 'decimal:8',
     ];
+
+    public function reviews()
+    {
+        return $this->hasMany(Review::class, 'orders_id_orders', 'id_orders');
+    }
 
     public function user()
     {
@@ -65,11 +71,7 @@ class Order extends Model
         }
 
         return (float) $this->orderItems->sum(function ($item) {
-            $weightPerUnit = $item->product->weight
-                ?? $item->product->berat
-                ?? 1;
-
-            return (float) $item->quantity * (float) $weightPerUnit;
+            return (float) $item->quantity;
         });
     }
 }

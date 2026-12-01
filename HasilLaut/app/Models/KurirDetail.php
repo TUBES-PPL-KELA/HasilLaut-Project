@@ -23,10 +23,12 @@ class KurirDetail extends Model
     {
         return $this->belongsTo(User::class, 'users_id_users', 'id_users');
     }
+
     public function shipments()
     {
         return $this->hasMany(Shipment::class, 'kurir_detail_id', 'id_kurir_detail');
     }
+
     public function scopeAvailable($query)
     {
         return $query->where('status', 'available');
