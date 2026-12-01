@@ -50,20 +50,23 @@
     <!-- Navigasi -->
     <nav class="flex-1 overflow-y-auto overflow-x-hidden px-3 py-6 space-y-6">
 
-        <!-- Grup: Beranda -->
-        <div class="space-y-1">
-            <h3 class="sidebar-group-title px-3 text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2.5 whitespace-nowrap">
-                Beranda
-            </h3>
-            <a href="#" title="Analitik & Grafik"
-                class="sidebar-link flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-xl hover:bg-gray-50 transition">
-                <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"></path>
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"></path>
-                </svg>
-                <span class="sidebar-label truncate">Analitik & Grafik</span>
-            </a>
-        </div>
+       <!-- Grup: Beranda -->
+    <div class="space-y-1">
+        <h3 class="sidebar-group-title px-3 text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2.5 whitespace-nowrap">
+            Beranda
+        </h3>
+        @php
+            $isDashboardActive = request()->routeIs('admin.dashboard');
+        @endphp
+        <a href="{{ route('admin.dashboard') }}" title="Analitik & Grafik"
+            class="sidebar-link flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl transition {{ $isDashboardActive ? 'font-bold text-teal-800 bg-teal-50 border border-teal-100' : 'font-medium text-gray-600 hover:bg-gray-50' }}">
+            <svg class="w-5 h-5 flex-shrink-0 {{ $isDashboardActive ? 'text-teal-600' : '' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"></path>
+            </svg>
+            <span class="sidebar-label truncate">Dashboard Analitik & Grafik</span>
+        </a>
+    </div>
 
         <!-- Grup: Gudang & Katalog -->
         <div class="space-y-1">

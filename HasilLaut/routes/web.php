@@ -13,6 +13,7 @@ use App\Http\Controllers\StockAdjustmentController;
 use App\Http\Controllers\FlashSaleController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\AdminUserController;
+use App\Http\Controllers\AdminDashboardController;
 
 /*
 |--------------------------------------------------------------------------
@@ -100,10 +101,8 @@ Route::middleware(['auth', 'role:pembeli'])->group(function () {
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
 
-    // Dashboard Utama Admin (Dialihkan sementara ke Pesanan Masuk sampai PBI-08 siap)
-    Route::get('/admin/dashboard', function () {
-        return redirect()->route('admin.orders.index');
-    })->name('admin.dashboard');
+    // Dashboard Utama Admin (PBI-08: Dasbor Analitik & Performa Hub)
+    Route::get('/admin/dashboard', [AdminDashboardController::class, 'index'])->name('admin.dashboard');
 
     // Modul PBI-01: Manajemen Produk & Stok Batch Gudang
     Route::get('/admin/product', [ProductController::class, 'index'])->name('admin.product.index');
