@@ -16,6 +16,7 @@ use App\Http\Controllers\FlashSaleController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\KurirTaskController;
+use App\Http\Controllers\BuyerOrderTrackingController;
 
 /*
 |--------------------------------------------------------------------------
@@ -170,4 +171,10 @@ Route::middleware(['auth', 'role:kurir'])->group(function () {
     Route::get('/api/tugas', [KurirTaskController::class, 'tasks'])->name('kurir.api.tasks');
     Route::get('/api/notifikasi', [KurirTaskController::class, 'notifications'])->name('kurir.api.notifications');
     Route::patch('/api/notifikasi/{id}/read', [KurirTaskController::class, 'markAsRead'])->name('kurir.api.notifications.read');
+});
+
+Route::middleware(['auth'])->prefix('pesanan-saya')->name('buyer.orders.')->group(function () {
+    Route::get('/', [BuyerOrderTrackingController::class, 'index'])->name('index');
+    Route::get('/{id_orders}', [BuyerOrderTrackingController::class, 'show'])->name('show');
+    Route::get('/{id_orders}/live-location', [BuyerOrderTrackingController::class, 'getLiveLocation'])->name('live');
 });
