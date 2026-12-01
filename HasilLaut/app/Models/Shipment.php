@@ -19,13 +19,6 @@ class Shipment extends Model
         'delivered_at',
         'image',
         'orders_id_orders',
-        'kurir_detail_id',
-    ];
-
-    protected $casts = [
-        'assigned_at' => 'datetime',
-        'picked_up_at' => 'datetime',
-        'delivered_at' => 'datetime',
     ];
 
     public function order()

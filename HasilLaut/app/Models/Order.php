@@ -18,25 +18,11 @@ class Order extends Model
         'subtotal_amount',
         'shipping_cost',
         'total_amount',
-        'status_pesanan',
         'kurir_latitude',
         'kurir_longitude',
         'users_id_users',
+        'status_pesanan',
     ];
-
-    protected $casts = [
-        'is_pangandaran_area' => 'boolean',
-        'subtotal_amount' => 'decimal:2',
-        'shipping_cost' => 'decimal:2',
-        'total_amount' => 'decimal:2',
-        'kurir_latitude' => 'decimal:8',
-        'kurir_longitude' => 'decimal:8',
-    ];
-
-    public function reviews()
-    {
-        return $this->hasMany(Review::class, 'orders_id_orders', 'id_orders');
-    }
 
     public function user()
     {
@@ -45,7 +31,7 @@ class Order extends Model
 
     public function pembeliDetail()
     {
-        return $this->belongsTo(PembeliDetail::class, 'users_id_users', 'users_id_users');
+        return $this->hasOne(PembeliDetail::class, 'users_id_users', 'users_id_users');
     }
 
     public function orderItems()
@@ -62,17 +48,4 @@ class Order extends Model
     {
         return $this->hasOne(Shipment::class, 'orders_id_orders', 'id_orders');
     }
-
-    public function getTotalWeightAttribute(): float
-    {
-        if (!$this->relationLoaded('orderItems')) {
-            return 0;
-        }
-
-        return (float) $this->orderItems->sum(function ($item) {
-            return (float) $item->quantity;
-        });
-    }
-
-
 }
