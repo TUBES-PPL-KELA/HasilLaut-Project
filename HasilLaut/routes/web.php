@@ -16,6 +16,7 @@ use App\Http\Controllers\FlashSaleController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\KurirTaskController;
+use App\Http\Controllers\KurirDeliveryController;
 
 /*
 |--------------------------------------------------------------------------
@@ -160,13 +161,22 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 |--------------------------------------------------------------------------
 | 5. AREA KURIR (WAJIB LOGIN & ROLE: KURIR)
 |--------------------------------------------------------------------------
-| Halaman sementara untuk Sprint 2 sampai modul pengiriman kurir selesai.
 */
 
 Route::middleware(['auth', 'role:kurir'])->group(function () {
     Route::get('/kurir/tugas-pengiriman', function () {
         return view('kurir.tugas');
     })->name('kurir.tugas');
+
+    // Modul PBI-19: Detail Tujuan & Peta Navigasi Kurir
+    Route::get('/kurir/tugas-pengiriman/{order}', [KurirDeliveryController::class, 'show'])
+        ->whereNumber('order')
+        ->name('kurir.tugas.show');
+    Route::post('/kurir/tugas-pengiriman/{order}/status', [KurirDeliveryController::class, 'updateStatus'])
+        ->whereNumber('order')
+        ->name('kurir.tugas.update-status');
+
+    // API Tugas & Notifikasi Kurir
     Route::get('/api/tugas', [KurirTaskController::class, 'tasks'])->name('kurir.api.tasks');
     Route::get('/api/notifikasi', [KurirTaskController::class, 'notifications'])->name('kurir.api.notifications');
     Route::patch('/api/notifikasi/{id}/read', [KurirTaskController::class, 'markAsRead'])->name('kurir.api.notifications.read');
