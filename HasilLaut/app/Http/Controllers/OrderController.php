@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\KurirDetail;
 use App\Models\Order;
 use App\Models\Shipment;
+use App\Notifications\CourierTaskNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -27,7 +28,7 @@ class OrderController extends Controller
             'user',
             'pembeliDetail',
             'payment',
-            'shipment',
+            'shipment.kurir.user',
             'orderItems.product',
         ])->latest('id_orders');
 
@@ -98,8 +99,8 @@ class OrderController extends Controller
     }
 
     /**
-     * Memperbarui status operasional / shipment dan menetapkan kurir internal.
-     * Menyiapkan skenario alternatif jika input tidak valid atau data bermasalah.
+     * Memperbarui status operasional / shipment, menetapkan kurir internal,
+     * dan mengirim notifikasi otomatis ke kurir terkait.
      */
     public function updateOperational(Request $request, $id)
     {
@@ -186,6 +187,8 @@ class OrderController extends Controller
             DB::beginTransaction();
 
             $now = now();
+            $previousCourierId = optional($order->shipment)->kurir_detail_id;
+
             $shipment = $order->shipment ?? new Shipment([
                 'orders_id_orders' => $order->id_orders,
             ]);
@@ -195,23 +198,50 @@ class OrderController extends Controller
             if ($stage === 'ready_for_pickup') {
                 $shipment->status = 'assigned';
                 $shipment->assigned_at = null;
+                $shipment->kurir_detail_id = $courierId;
             } elseif ($stage === 'assigned') {
                 $shipment->status = 'assigned';
                 $shipment->assigned_at = $shipment->assigned_at ?? $now;
+                $shipment->kurir_detail_id = $courierId;
             } elseif ($stage === 'picked_up') {
                 $shipment->status = 'picked_up';
                 $shipment->assigned_at = $shipment->assigned_at ?? $now;
                 $shipment->picked_up_at = $shipment->picked_up_at ?? $now;
+                $shipment->kurir_detail_id = $courierId;
             } elseif ($stage === 'delivered') {
                 $shipment->status = 'delivered';
                 $shipment->assigned_at = $shipment->assigned_at ?? $now;
                 $shipment->picked_up_at = $shipment->picked_up_at ?? $now;
                 $shipment->delivered_at = $shipment->delivered_at ?? $now;
+                $shipment->kurir_detail_id = $courierId;
             }
 
             $shipment->save();
 
-            // Update status kurir sesuai tahap pengiriman jika kurir dipilih
+            $orderNumber = $order->order_number ?: "#{$order->id_orders}";
+
+            // Jika kurir sebelumnya berbeda atau dilepas, beri notifikasi pembatalan ke kurir lama
+            if ($previousCourierId && (int) $previousCourierId !== (int) $courierId) {
+                $previousCourier = KurirDetail::with('user')->find($previousCourierId);
+                if ($previousCourier) {
+                    if ($previousCourier->status !== 'offline') {
+                        $previousCourier->status = 'available';
+                        $previousCourier->save();
+                    }
+
+                    if ($previousCourier->user) {
+                        $previousCourier->user->notify(new CourierTaskNotification(
+                            order: $order,
+                            shipment: $shipment,
+                            actionType: 'cancelled',
+                            title: "Penugasan Dibatalkan ({$orderNumber})",
+                            message: "Penugasan pengiriman untuk pesanan {$orderNumber} telah dibatalkan atau dialihkan oleh Admin Hub."
+                        ));
+                    }
+                }
+            }
+
+            // Update status kurir aktif & kirim notifikasi penugasan / pembaruan
             if ($courier) {
                 if ($stage === 'delivered') {
                     $courier->status = 'available';
@@ -219,11 +249,29 @@ class OrderController extends Controller
                     $courier->status = 'busy';
                 }
                 $courier->save();
+
+                if ($courier->user) {
+                    $isNewAssignment = (int) $previousCourierId !== (int) $courier->id_kurir_detail;
+                    $actionType = $isNewAssignment ? 'assigned' : 'updated';
+                    $title = $isNewAssignment
+                        ? "Tugas Pengiriman Baru ({$orderNumber})"
+                        : "Pembaruan Tugas Pengiriman ({$orderNumber})";
+                    $message = $isNewAssignment
+                        ? "Anda ditugaskan mengantar pesanan {$orderNumber}. Ketuk untuk melihat rincian tugas."
+                        : "Status tugas pengiriman pesanan {$orderNumber} diperbarui menjadi {$shipment->status}.";
+
+                    $courier->user->notify(new CourierTaskNotification(
+                        order: $order,
+                        shipment: $shipment,
+                        actionType: $actionType,
+                        title: $title,
+                        message: $message
+                    ));
+                }
             }
 
             DB::commit();
 
-            $orderLabel = $order->order_number ?: "#{$order->id_orders}";
             $courierLabel = $courier
                 ? (optional($courier->user)->name ?? "Kurir #{$courier->id_kurir_detail}")
                 : 'belum ditetapkan';
@@ -233,13 +281,69 @@ class OrderController extends Controller
                     'tab' => $request->input('tab', 'all'),
                     'selected' => $order->id_orders,
                 ])
-                ->with('success_popup', "Operasional pesanan {$orderLabel} berhasil diperbarui (Kurir: {$courierLabel}).");
+                ->with('success_popup', "Operasional pesanan {$orderNumber} berhasil diperbarui (Kurir: {$courierLabel}).");
         } catch (\Throwable $e) {
             DB::rollBack();
 
             return back()
                 ->withInput()
                 ->with('error_popup', 'Terjadi kendala saat menyimpan perubahan operasional pesanan. Silakan coba beberapa saat lagi.');
+        }
+    }
+
+    /**
+     * Membatalkan penugasan kurir pada pesanan dan mengirim notifikasi pembatalan ke kurir.
+     */
+    public function cancelAssignment($id)
+    {
+        if (!is_numeric($id) || (int) $id <= 0) {
+            return redirect()
+                ->route('admin.orders.index')
+                ->with('error_popup', 'ID pesanan tidak valid.');
+        }
+
+        $order = Order::with('shipment')->find($id);
+        if (!$order || !$order->shipment || !$order->shipment->kurir_detail_id) {
+            return back()->with('error_popup', 'Tidak ada penugasan kurir aktif yang dapat dibatalkan pada pesanan ini.');
+        }
+
+        DB::beginTransaction();
+        try {
+            $shipment = $order->shipment;
+            $courier = KurirDetail::with('user')->find($shipment->kurir_detail_id);
+
+            $shipment->kurir_detail_id = null;
+            $shipment->status = 'assigned';
+            $shipment->assigned_at = null;
+            $shipment->save();
+
+            if ($courier) {
+                if ($courier->status !== 'offline') {
+                    $courier->status = 'available';
+                    $courier->save();
+                }
+
+                if ($courier->user) {
+                    $orderNumber = $order->order_number ?: "#{$order->id_orders}";
+                    $courier->user->notify(new CourierTaskNotification(
+                        order: $order,
+                        shipment: $shipment,
+                        actionType: 'cancelled',
+                        title: "Penugasan Dibatalkan ({$orderNumber})",
+                        message: "Admin Hub membatalkan penugasan pengiriman untuk pesanan {$orderNumber}."
+                    ));
+                }
+            }
+
+            DB::commit();
+
+            return redirect()
+                ->route('admin.orders.index', ['selected' => $order->id_orders])
+                ->with('success_popup', 'Penugasan kurir berhasil dibatalkan dan notifikasi telah dikirim ke kurir.');
+        } catch (\Throwable $e) {
+            DB::rollBack();
+
+            return back()->with('error_popup', 'Gagal membatalkan penugasan kurir. Silakan coba lagi.');
         }
     }
 }
