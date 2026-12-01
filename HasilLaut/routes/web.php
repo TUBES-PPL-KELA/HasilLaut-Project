@@ -15,6 +15,7 @@ use App\Http\Controllers\StockAdjustmentController;
 use App\Http\Controllers\FlashSaleController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\AdminUserController;
+use App\Http\Controllers\KurirTaskController;
 
 /*
 |--------------------------------------------------------------------------
@@ -166,4 +167,7 @@ Route::middleware(['auth', 'role:kurir'])->group(function () {
     Route::get('/kurir/tugas-pengiriman', function () {
         return view('kurir.tugas');
     })->name('kurir.tugas');
+    Route::get('/api/tugas', [KurirTaskController::class, 'tasks'])->name('kurir.api.tasks');
+    Route::get('/api/notifikasi', [KurirTaskController::class, 'notifications'])->name('kurir.api.notifications');
+    Route::patch('/api/notifikasi/{id}/read', [KurirTaskController::class, 'markAsRead'])->name('kurir.api.notifications.read');
 });
