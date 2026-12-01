@@ -15,6 +15,7 @@ use App\Http\Controllers\FlashSaleController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\KurirTaskController;
+use App\Http\Controllers\BuyerOrderTrackingController;
 use App\Http\Controllers\KurirDeliveryController;
 use App\Http\Controllers\CategoryController;
 
@@ -192,6 +193,11 @@ Route::middleware(['auth', 'role:kurir'])->group(function () {
     Route::patch('/api/notifikasi/{id}/read', [KurirTaskController::class, 'markAsRead'])->name('kurir.api.notifications.read');
 });
 
+Route::middleware(['auth'])->prefix('pesanan-saya')->name('buyer.orders.')->group(function () {
+    Route::get('/', [BuyerOrderTrackingController::class, 'index'])->name('index');
+    Route::get('/{id_orders}', [BuyerOrderTrackingController::class, 'show'])->name('show');
+    Route::get('/{id_orders}/live-location', [BuyerOrderTrackingController::class, 'getLiveLocation'])->name('live');
+});
 // Route Modul PBI-07: Pemantauan Operasional Pesanan
 Route::prefix('admin/monitoring-pesanan')->name('admin.monitoring.')->group(function () {
     Route::get('/', [OrderMonitoringController::class, 'index'])->name('index');
