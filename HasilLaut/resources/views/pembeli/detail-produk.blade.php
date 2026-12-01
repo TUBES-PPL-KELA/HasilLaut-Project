@@ -75,8 +75,8 @@
 
                     {{-- Rating & Stok --}}
                     <div class="flex flex-wrap items-center gap-2.5 text-xs lg:text-sm text-slate-500">
-                        <span class="text-amber-500 font-bold">★★★★★ <span class="text-slate-700">4.8</span></span>
-                        <span>(124 Ulasan)</span>
+                        <a href="{{ route('pembeli.produk.reviews', $product->id_product) }}" class="text-amber-500 font-bold hover:underline">★★★★★ <span class="text-slate-700">{{ $product->average_rating ?? 4.8 }}</span></a>
+                        <a href="{{ route('pembeli.produk.reviews', $product->id_product) }}" class="hover:underline">({{ $product->total_reviews ?? 124 }} Ulasan)</a>
                         <span>&bull;</span>
                         <span class="font-semibold {{ $availableStock > 0 ? 'text-slate-700' : 'text-rose-600' }}">
                             Stok Tersedia: {{ rtrim(rtrim(number_format($availableStock, 2, ',', '.'), '0'), ',') }} kg
@@ -181,7 +181,12 @@
 
     {{-- Section Ulasan & Penilaian Pembeli --}}
     <div class="bg-white rounded-3xl border border-slate-200/80 p-6 lg:p-8 shadow-sm space-y-5">
-        <h2 class="font-bold text-lg text-slate-900">Ulasan & Penilaian Pembeli</h2>
+        <div class="flex items-center justify-between">
+            <h2 class="font-bold text-lg text-slate-900">Ulasan &amp; Penilaian Pembeli</h2>
+            <a href="{{ route('pembeli.produk.reviews', $product->id_product) }}" class="text-xs font-bold text-[#013137] hover:underline flex items-center gap-1">
+                Buka Halaman Ulasan &amp; Penilaian &rarr;
+            </a>
+        </div>
 
         <div class="divide-y divide-slate-100 text-xs lg:text-sm">
             <div class="pb-4">

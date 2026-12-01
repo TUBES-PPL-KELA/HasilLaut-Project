@@ -21,6 +21,17 @@ class Product extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::updated(function (Product $product) {
+            if ($product->wasChanged('max_storage_days')) {
+                $product->inventoryBatches()
+                    ->where('stock', '>', 0)
+                    ->update(['is_flash_sale_excluded' => false]);
+            }
+        });
+    }
+
    
     public function category()
     {
@@ -33,8 +44,24 @@ class Product extends Model
         return $this->hasMany(InventoryBatch::class, 'product_id_product', 'id_product');
     }
 
+    public function reviews()
+    {
+        return $this->hasMany(Review::class, 'product_id_product', 'id_product');
+    }
+
     public function getTotalStockAttribute()
     {
         return $this->inventoryBatches()->sum('stock');
+    }
+
+    public function getAverageRatingAttribute()
+    {
+        $avg = $this->reviews()->avg('rating');
+        return $avg ? round($avg, 1) : 5.0;
+    }
+
+    public function getTotalReviewsAttribute()
+    {
+        return $this->reviews()->count();
     }
 }
