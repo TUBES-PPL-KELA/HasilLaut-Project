@@ -13,15 +13,11 @@ class OrderItem extends Model
     protected $primaryKey = 'id_order_items';
 
     protected $fillable = [
-        'quantity',
-        'price',
         'orders_id_orders',
         'product_id_product',
-    ];
-
-    protected $casts = [
-        'quantity' => 'decimal:2',
-        'price' => 'decimal:2',
+        'flash_sale_item_id',
+        'quantity',
+        'price',
     ];
 
     public function order()
@@ -34,10 +30,6 @@ class OrderItem extends Model
         return $this->belongsTo(Product::class, 'product_id_product', 'id_product');
     }
 
-    public function getSubtotalAttribute(): float
-    {
-        return (float) ($this->quantity ?? 0) * (float) ($this->price ?? 0);
-    }
     public function flashSaleItem()
     {
         return $this->belongsTo(FlashSaleItem::class, 'flash_sale_item_id', 'id_flash_sale_item');

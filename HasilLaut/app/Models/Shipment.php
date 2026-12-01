@@ -34,12 +34,12 @@ class Shipment extends Model
     }
 
     public function kurir()
-{
-    return $this->belongsTo(KurirDetail::class, 'kurir_detail_id', 'id_kurir_detail');
-}
+    {
+        return $this->belongsTo(KurirDetail::class, 'kurir_detail_id', 'id_kurir_detail');
+    }
 
-public function kurirDetail()
-{
-    return $this->belongsTo(KurirDetail::class, 'kurir_detail_id', 'id_kurir_detail');
-}
+    public function kurirDetail()
+    {
+        return $this->belongsTo(KurirDetail::class, 'kurir_detail_id', 'id_kurir_detail');
+    }
 }
