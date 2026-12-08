@@ -175,11 +175,14 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         Route::delete('/hentikan/{id}', [FlashSaleController::class, 'destroy'])->name('admin.flash_sale.destroy');
     });
 
-    // Modul PBI-04: Manajemen Pesanan Masuk & Operasional Hub
-    Route::get('/admin/pesanan-masuk', [OrderController::class, 'index'])->name('admin.orders.index');
-    Route::match(['put', 'patch'], '/admin/pesanan-masuk/{id}/operasional', [OrderController::class, 'updateOperational'])
+    // Modul PBI-04: Manajemen Pesanan Masuk & Operasional Hub, Modul PBI-06: Penugasan Kurir Berbasis Ketersediaan 
+    Route::get('/admin/penugasan-kurir', [OrderController::class, 'index'])->name('admin.orders.index');
+    Route::match(['put', 'patch'], '/admin/penugasan-kurir/{id}/operasional', [OrderController::class, 'updateOperational'])
         ->whereNumber('id')
         ->name('admin.orders.update-operational');
+    Route::post('/admin/penugasan-kurir/{id}/batal', [OrderController::class, 'cancelAssignment'])
+        ->whereNumber('id')
+        ->name('admin.orders.cancel-assignment');
 
     // Modul Manajemen Pengguna (Admin, Kurir, Pembeli)
     Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users.index');

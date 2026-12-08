@@ -60,7 +60,7 @@ class KurirTaskController extends Controller
                 'buyer_address' => $buyerAddress,
                 'total_amount' => (float) (optional($order)->total_amount ?? 0),
                 'payment_method' => optional(optional($order)->payment)->payment_method ?? 'COD',
-                'detail_url' => $orderId ? url("/kurir/tugas/{$orderId}") : null,
+                'detail_url' => $orderId ? url("/kurir/tugas-pengiriman/{$orderId}") : null,
             ];
         });
 
