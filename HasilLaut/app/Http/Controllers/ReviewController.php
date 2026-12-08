@@ -10,15 +10,57 @@ use Illuminate\Http\Request;
 class ReviewController extends Controller
 {
     /**
-     * Rute pendaratan langsung ke modul Ulasan & Penilaian (PBI-17)
+     * Halaman Pusat Ulasan Produk (PBI-17) - daftar pesanan menunggu ulasan & katalog rating produk.
      */
     public function landingReview(Request $request)
     {
-        $product = Product::with(['category', 'inventoryBatches'])->first();
-        if (!$product) {
-            return redirect()->route('pembeli.katalog');
+        $search = trim((string) $request->query('q', ''));
+
+        $productsQuery = Product::with('category')
+            ->withCount('reviews')
+            ->withAvg('reviews', 'rating');
+
+        if ($search !== '') {
+            $like = '%' . mb_strtolower($search) . '%';
+            $productsQuery->where(function ($q) use ($like) {
+                $q->whereRaw('LOWER(name) LIKE ?', [$like])
+                  ->orWhereRaw('LOWER(hub_name) LIKE ?', [$like]);
+            });
         }
-        return redirect()->route('pembeli.produk.reviews', $product->id_product);
+
+        $products = $productsQuery
+            ->orderByDesc('reviews_count')
+            ->orderBy('id_product')
+            ->get();
+
+        $pendingReviewItems = collect();
+        if (auth()->check()) {
+            $completedOrders = Order::with(['orderItems.product.category', 'reviews'])
+                ->where('users_id_users', auth()->id())
+                ->whereIn('status_pesanan', ['Selesai', 'selesai', 'Delivered', 'delivered'])
+                ->latest('id_orders')
+                ->get();
+
+            foreach ($completedOrders as $order) {
+                foreach ($order->orderItems as $item) {
+                    if (!$item->product) {
+                        continue;
+                    }
+                    $alreadyReviewed = $order->reviews
+                        ->where('product_id_product', $item->product_id_product)
+                        ->isNotEmpty();
+
+                    if (!$alreadyReviewed) {
+                        $pendingReviewItems->push([
+                            'order' => $order,
+                            'product' => $item->product,
+                        ]);
+                    }
+                }
+            }
+        }
+
+        return view('pembeli.reviews.hub', compact('products', 'pendingReviewItems', 'search'));
     }
 
     public function index(Request $request, $id)

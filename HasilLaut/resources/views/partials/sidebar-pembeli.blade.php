@@ -51,9 +51,16 @@
 
                 <!-- Katalog Ikan -->
                 <a href="{{ route('pembeli.katalog') }}"
-                   class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-all {{ request()->routeIs('pembeli.katalog*') || request()->routeIs('pembeli.produk*') ? 'bg-[#013137] text-white font-bold shadow-sm' : 'text-slate-600 hover:bg-[#C1D9DE]/30 hover:text-[#013137] font-medium' }}">
-                    <i class="bi bi-shop text-base {{ request()->routeIs('pembeli.katalog*') || request()->routeIs('pembeli.produk*') ? 'text-[#C1D9DE]' : 'text-[#5C9396]' }}"></i>
+                   class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-all {{ request()->routeIs('pembeli.katalog*') || (request()->routeIs('pembeli.produk*') && !request()->routeIs('pembeli.produk.reviews*')) ? 'bg-[#013137] text-white font-bold shadow-sm' : 'text-slate-600 hover:bg-[#C1D9DE]/30 hover:text-[#013137] font-medium' }}">
+                    <i class="bi bi-shop text-base {{ request()->routeIs('pembeli.katalog*') || (request()->routeIs('pembeli.produk*') && !request()->routeIs('pembeli.produk.reviews*')) ? 'text-[#C1D9DE]' : 'text-[#5C9396]' }}"></i>
                     <span>Katalog Ikan</span>
+                </a>
+
+                <!-- Ulasan -->
+                <a href="{{ route('ulasan.index') }}"
+                   class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-all {{ request()->routeIs('pembeli.produk.reviews*') || request()->routeIs('ulasan.index') || request()->routeIs('pembeli.ulasan.index') ? 'bg-[#013137] text-white font-bold shadow-sm' : 'text-slate-600 hover:bg-[#C1D9DE]/30 hover:text-[#013137] font-medium' }}">
+                    <i class="bi bi-star text-base {{ request()->routeIs('pembeli.produk.reviews*') || request()->routeIs('ulasan.index') || request()->routeIs('pembeli.ulasan.index') ? 'text-[#C1D9DE]' : 'text-[#5C9396]' }}"></i>
+                    <span>Ulasan</span>
                 </a>
 
                 <!-- Keranjang / Pesanan Saya Sesuai Figma -->
