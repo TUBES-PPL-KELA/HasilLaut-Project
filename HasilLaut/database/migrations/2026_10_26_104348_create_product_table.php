@@ -9,19 +9,19 @@ return new class extends Migration
     /**
      * Run the migrations.
      */
- public function up(): void
-{
-    Schema::create('product', function (Blueprint $table) {
-        $table->id();
-        $table->string('name', 255);
-        $table->text('description')->nullable();
-        $table->decimal('price', 12, 2)->nullable();
-        $table->string('image', 255)->nullable();
-        $table->integer('max_storage_days')->nullable();
-        $table->foreignId('categories_id_categories')->constrained('categories', 'id_categories')->onDelete('cascade');
-        $table->timestamps();
-    });
-}
+    public function up(): void
+    {
+        Schema::create('product', function (Blueprint $table) {
+            $table->id();
+            $table->string('name', 255);
+            $table->text('description')->nullable();
+            $table->decimal('price', 12, 2)->nullable();
+            $table->string('image', 255)->nullable();
+            $table->integer('max_storage_days')->nullable();
+            $table->unsignedInteger('categories_id_categories')->nullable();
+            $table->timestamps();
+        });
+    }
 
     /**
      * Reverse the migrations.
