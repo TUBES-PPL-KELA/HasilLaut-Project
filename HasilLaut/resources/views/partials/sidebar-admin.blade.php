@@ -118,18 +118,28 @@
             <h3 class="sidebar-group-title px-3 text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2.5 whitespace-nowrap">
                 Transaksi & Armada
             </h3>
-            @php
+                        @php
                 $isPackingActive = request()->routeIs('admin.packing.*');
+                $isCourierActive = request()->routeIs('admin.orders.*');
+                $isMonitoringActive = request()->routeIs('admin.monitoring.*');
             @endphp
+
             <a href="{{ route('admin.packing.index') }}" title="Pesanan Masuk & Pengemasan"
                 class="sidebar-link flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl transition {{ $isPackingActive ? 'font-bold text-[#013137] bg-[#215E68]/10 border border-[#215E68]/20' : 'font-medium text-gray-600 hover:bg-gray-50' }}">
                 <svg class="w-5 h-5 flex-shrink-0 {{ $isPackingActive ? 'text-[#215E68]' : '' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
                 </svg>
                 <span class="sidebar-label truncate">Pesanan Masuk</span>
-                @php
-                $isMonitoringActive = request()->routeIs('admin.monitoring.*');
-            @endphp
+            </a>
+
+            <a href="{{ route('admin.orders.index') }}" title="Penugasan Kurir"
+                class="sidebar-link flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl transition {{ $isCourierActive ? 'font-bold text-[#013137] bg-[#215E68]/10 border border-[#215E68]/20' : 'font-medium text-gray-600 hover:bg-gray-50' }}">
+                <svg class="w-5 h-5 flex-shrink-0 {{ $isCourierActive ? 'text-[#215E68]' : '' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0"></path>
+                </svg>
+                <span class="sidebar-label truncate">Penugasan Kurir</span>
+            </a>
+
             <a href="{{ route('admin.monitoring.index') }}" title="Monitoring Pesanan"
                 class="sidebar-link flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl transition {{ $isMonitoringActive ? 'font-bold text-[#013137] bg-[#215E68]/10 border border-[#215E68]/20' : 'font-medium text-gray-600 hover:bg-gray-50' }}">
                 <svg class="w-5 h-5 flex-shrink-0 {{ $isMonitoringActive ? 'text-[#215E68]' : '' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -137,8 +147,6 @@
                 </svg>
                 <span class="sidebar-label truncate">Monitoring Pesanan</span>
             </a>
-            </a>
-        </div>
 
     <!-- Kartu Profil Admin -->
     <div class="p-3 border-t border-gray-100 flex-shrink-0">
