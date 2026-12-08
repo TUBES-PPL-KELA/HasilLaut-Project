@@ -39,6 +39,11 @@ class Order extends Model
         return $this->hasMany(OrderItem::class, 'orders_id_orders', 'id_orders');
     }
 
+    public function reviews()
+    {
+        return $this->hasMany(Review::class, 'orders_id_orders', 'id_orders');
+    }
+
     public function payment()
     {
         return $this->hasOne(Payment::class, 'orders_id_orders', 'id_orders');
