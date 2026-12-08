@@ -107,54 +107,98 @@ class KatalogController extends Controller
 
     public function show(Request $request, $id)
     {
-        // Ambil detail produk beserta kategori dan batch stok yang masih tersedia (urut FIFO)
+        // Ambil detail produk beserta batch stok tersedia (urut FIFO berdasarkan received_date)
         $product = Product::with([
-            'category',
             'inventoryBatches' => function ($query) {
                 $query->where('stock', '>', 0)
-                    ->orderBy('incoming_date', 'asc');
-            }
+                    ->orderBy('received_date', 'asc')
+                    ->orderBy('id_inventory_batches', 'asc');
+            },
         ])->findOrFail($id);
 
-        // Ambil info flash sale untuk produk ini (jika ada batch yang sedang flash sale aktif)
-        $flashSaleItem = FlashSaleItem::with('discount')
+        // Ambil item Flash Sale aktif jika diminta via query atau tersedia untuk batch produk ini
+        $flashSaleItemId = $request->query('flash_sale_item_id');
+
+        $flashSaleQuery = FlashSaleItem::with(['discount', 'inventoryBatch'])
             ->where('stock', '>', 0)
             ->whereHas('inventoryBatch', function ($q) use ($id) {
                 $q->where('product_id_product', $id)
                     ->where('stock', '>', 0);
-            })
-            ->first();
+            });
 
-        // Hitung total stok fisik tersedia
+        if (!empty($flashSaleItemId)) {
+            $flashSaleItem = (clone $flashSaleQuery)
+                ->where('id_flash_sale_item', $flashSaleItemId)
+                ->first();
+        } else {
+            $flashSaleItem = $flashSaleQuery->first();
+        }
+
+        // Hitung total stok fisik & stok reguler tersedia
         $totalBatchStock = (float) $product->inventoryBatches->sum('stock');
         $promoStock = $flashSaleItem ? (float) $flashSaleItem->stock : 0;
         $availableStock = max(0, $totalBatchStock - $promoStock);
 
+        // Tanggal masuk gudang terlama (FIFO)
+        $oldestBatch = $product->inventoryBatches->first();
+        $receivedDate = $oldestBatch->received_date ?? null;
+
         // Tentukan harga akhir dan harga coret
-        $finalPrice = $product->price;
+        $finalPrice = (float) ($product->price ?? 0);
         $originalPrice = null;
         $discountPercent = 0;
 
-        if ($flashSaleItem && $flashSaleItem->discount) {
-            $discountPercent = (int) $flashSaleItem->discount->percent;
-            $originalPrice = $product->price;
-            $finalPrice = round($product->price * (1 - ($discountPercent / 100)));
+        if ($flashSaleItem) {
+            $discountPercent = (int) ($flashSaleItem->discount->percent ?? 0);
+            $originalPrice = (float) ($product->price ?? 0);
+            $finalPrice = !is_null($flashSaleItem->flash_sale_price)
+                ? (float) $flashSaleItem->flash_sale_price
+                : round($originalPrice * (1 - ($discountPercent / 100)));
         }
 
-        // Ambil produk terkait dalam kategori yang sama sebagai rekomendasi
-        $relatedProducts = Product::with(['category', 'inventoryBatches'])
-            ->where('categories_id_categories', $product->categories_id_categories)
-            ->where('id_product', '!=', $product->id_product)
-            ->take(4)
+        // Ambil ulasan produk secara dinamis dari tabel reviews
+        $reviews = \App\Models\Review::with('user')
+            ->where('product_id_product', $product->id_product)
+            ->latest('id_reviews')
             ->get();
 
-        return view('pembeli.detail', compact(
+        $totalReviews = $reviews->count();
+        $averageRating = $totalReviews > 0
+            ? number_format((float) $reviews->avg('rating'), 1, '.', '')
+            : '0.0';
+
+        // Ambil rekomendasi produk lainnya secara aman (tanpa bergantung pada tabel categories)
+        $relatedQuery = Product::with('inventoryBatches')
+            ->where('id_product', '!=', $product->id_product);
+
+        if (!empty($product->categories_id_categories)) {
+            $relatedQuery->orderByRaw(
+                'CASE WHEN categories_id_categories = ? THEN 0 ELSE 1 END',
+                [$product->categories_id_categories]
+            );
+        }
+
+        $relatedProducts = $relatedQuery->latest('id_product')
+            ->take(4)
+            ->get()
+            ->map(function ($rel) {
+                $rel->available_stock = (float) $rel->inventoryBatches->sum('stock');
+                return $rel;
+            });
+
+        $viewName = view()->exists('pembeli.detail-produk') ? 'pembeli.detail-produk' : 'pembeli.detail';
+
+        return view($viewName, compact(
             'product',
             'flashSaleItem',
             'availableStock',
+            'receivedDate',
             'finalPrice',
             'originalPrice',
             'discountPercent',
+            'reviews',
+            'averageRating',
+            'totalReviews',
             'relatedProducts'
         ));
     }

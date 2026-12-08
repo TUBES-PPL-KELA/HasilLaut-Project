@@ -203,3 +203,20 @@ Route::prefix('admin/monitoring-pesanan')->name('admin.monitoring.')->group(func
     Route::get('/', [OrderMonitoringController::class, 'index'])->name('index');
     Route::get('/{id}', [OrderMonitoringController::class, 'show'])->whereNumber('id')->name('show');
 });
+
+Route::get('/login', function () {
+    foreach (['auth.login', 'pembeli.login', 'login'] as $view) {
+        if (view()->exists($view)) {
+            return view($view);
+        }
+    }
+
+    return redirect()->route('welcome');
+})->name('login');
+
+Route::post('/logout', function (\Illuminate\Http\Request $request) {
+    \Illuminate\Support\Facades\Auth::logout();
+    $request->session()->invalidate();
+    $request->session()->regenerateToken();
+    return redirect('/');
+})->name('logout');
