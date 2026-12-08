@@ -400,7 +400,7 @@
                 @guest
                     <a class="buyer-link" href="{{ route('login') }}"><i class="bi bi-box-arrow-in-right"></i> Masuk</a>
                     <a class="buyer-link" href="{{ route('register') }}" style="background: var(--midnight-teal); color: #fff; border-color: var(--midnight-teal);"><i class="bi bi-person-plus"></i> Daftar</a>
-                    <a class="buyer-link" href="{{ route('pembeli.katalog') }}"><i class="bi bi-person"></i> Area Pembeli</a>
+                    <a class="buyer-link" href="{{ route('login') }}"><i class="bi bi-person"></i> Area Pembeli</a>
                 @endguest
 
                 @auth
@@ -509,13 +509,13 @@
                     <div class="stat-details-inner">
                         <strong class="stat-details-title"><i class="bi bi-fish" aria-hidden="true"></i> Pilihan yang memiliki stok aktif</strong>
                         @forelse($produkStokAktif as $product)
-                            <a class="stat-product-link" href="{{ route('pembeli.produk.detail', $product->id_product) }}">
+                            <a class="stat-product-link" href="{{ auth()->check() ? route('pembeli.produk.detail', $product->id_product) : route('login') }}">
                                 <span>{{ $product->name }}</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i>
                             </a>
                         @empty
                             <p class="stat-note">Belum ada varian dengan stok aktif untuk ditampilkan.</p>
                         @endforelse
-                        <a class="stat-catalog-link" href="{{ route('pembeli.katalog') }}">Lihat katalog <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                        <a class="stat-catalog-link" href="{{ auth()->check() ? route('pembeli.katalog') : route('login') }}">Lihat katalog <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
                     </div>
                 </div>
             </details>
@@ -527,7 +527,7 @@
                     <h2 id="products-title">Produk Unggulan Hari Ini</h2>
                     <p>Tangkapan segar terbaik yang masuk melalui HasilLaut Hub pesisir.</p>
                 </div>
-                <a class="text-link" href="{{ route('pembeli.katalog') }}">Lihat semua <i class="bi bi-arrow-right"></i></a>
+                <a class="text-link" href="{{ auth()->check() ? route('pembeli.katalog') : route('login') }}">Lihat semua <i class="bi bi-arrow-right"></i></a>
             </div>
             <div class="product-grid" data-testid="top-trend-products">
                 @forelse($topTrendProducts as $product)
@@ -547,7 +547,7 @@
                             <p class="product-price">Rp {{ number_format($product->price, 0, ',', '.') }} / kg</p>
                             <div class="product-bottom">
                                 <span class="seller">Stok: {{ number_format($product->available_stock, 0, ',', '.') }} kg</span>
-                                <a class="buy-link" href="{{ route('pembeli.produk.detail', $product->id_product) }}">Beli Sekarang</a>
+                                <a class="buy-link" href="{{ auth()->check() ? route('pembeli.produk.detail', $product->id_product) : route('login') }}">Beli Sekarang</a>
                             </div>
                         </div>
                     </article>
