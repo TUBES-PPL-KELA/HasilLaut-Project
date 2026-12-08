@@ -53,9 +53,9 @@ class ReviewController extends Controller
         $count2 = (clone $baseQuery)->where('rating', 2)->count();
         $count1 = (clone $baseQuery)->where('rating', 1)->count();
 
-        $averageRating = $totalReviews > 0 ? round((clone $baseQuery)->avg('rating'), 1) : 4.8;
+        $averageRating = $totalReviews > 0 ? round((clone $baseQuery)->avg('rating'), 1) : 0.0;
         $highRatingCount = $count5 + $count4;
-        $percentHighRating = $totalReviews > 0 ? round(($highRatingCount / $totalReviews) * 100) : 97;
+        $percentHighRating = $totalReviews > 0 ? round(($highRatingCount / $totalReviews) * 100) : 0;
 
         // Terapkan filter bintang dan pengurutan
         $reviewsQuery = clone $baseQuery;
@@ -72,7 +72,7 @@ class ReviewController extends Controller
 
         $reviews = $reviewsQuery->paginate(3)->withQueryString();
 
-        // Pengecekan eligibility pembeli saat ini
+        // Pengecekan eligibility pembeli saat ini (harus login & memiliki pesanan berstatus Selesai / Delivered)
         $currentUser = auth()->user();
         $eligibleOrder = null;
         $alreadyReviewedOrder = null;
@@ -90,10 +90,6 @@ class ReviewController extends Controller
                 ->whereHas('reviews', fn ($q) => $q->where('product_id_product', $id))
                 ->latest('id_orders')
                 ->first();
-        } else {
-            // Tampilan publik / demo tamu sesuai spesifikasi Figma
-            $eligibleOrder = Order::where('order_number', 'HSL-261018-082')->first();
-            $alreadyReviewedOrder = Order::where('order_number', 'HSL-251017-041')->first();
         }
 
         $availableStock = $product->inventoryBatches->sum('stock');
@@ -124,8 +120,14 @@ class ReviewController extends Controller
             $id = $firstProduct ? $firstProduct->id_product : 1;
         }
 
+        Product::findOrFail($id);
+
         if (!auth()->check()) {
-            return redirect()->back()->with('error', 'Silakan login terlebih dahulu untuk memberikan ulasan.');
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Silakan login terlebih dahulu untuk memberikan ulasan.'], 401);
+            }
+
+            return redirect()->route('login')->with('error', 'Silakan login terlebih dahulu untuk memberikan ulasan.');
         }
 
         $user = auth()->user();
@@ -136,8 +138,9 @@ class ReviewController extends Controller
             'order_id' => ['nullable', 'integer'],
         ], [
             'rating.required' => 'Rating bintang wajib dipilih.',
-            'rating.min' => 'Rating bintang minimal 1.',
-            'rating.max' => 'Rating bintang maksimal 5.',
+            'rating.integer' => 'Harap pilih rating bintang antara 1 hingga 5.',
+            'rating.min' => 'Harap pilih rating bintang antara 1 hingga 5.',
+            'rating.max' => 'Harap pilih rating bintang antara 1 hingga 5.',
             'comment.max' => 'Komentar ulasan maksimal 500 karakter.',
         ]);
 
@@ -150,6 +153,10 @@ class ReviewController extends Controller
                 ->whereIn('status_pesanan', ['Selesai', 'selesai', 'Delivered', 'delivered'])
                 ->whereHas('orderItems', fn ($q) => $q->where('product_id_product', $id))
                 ->first();
+
+            if (!$eligibleOrder) {
+                abort(403, 'Anda hanya dapat memberikan ulasan untuk produk dari pesanan yang telah berstatus Selesai.');
+            }
         } else {
             $eligibleOrder = Order::where('users_id_users', $user->id_users)
                 ->whereIn('status_pesanan', ['Selesai', 'selesai', 'Delivered', 'delivered'])
@@ -157,18 +164,20 @@ class ReviewController extends Controller
                 ->whereDoesntHave('reviews', fn ($q) => $q->where('product_id_product', $id))
                 ->latest('id_orders')
                 ->first();
-        }
 
-        if (!$eligibleOrder) {
-            $hasReviewed = Review::where('users_id_users', $user->id_users)
-                ->where('product_id_product', $id)
-                ->exists();
+            if (!$eligibleOrder) {
+                $hasReviewedCompletedOrder = Order::where('users_id_users', $user->id_users)
+                    ->whereIn('status_pesanan', ['Selesai', 'selesai', 'Delivered', 'delivered'])
+                    ->whereHas('orderItems', fn ($q) => $q->where('product_id_product', $id))
+                    ->whereHas('reviews', fn ($q) => $q->where('product_id_product', $id))
+                    ->exists();
 
-            if ($hasReviewed) {
-                return redirect()->back()->with('error', 'Anda telah memberikan penilaian untuk pesanan ini.');
+                if ($hasReviewedCompletedOrder) {
+                    return redirect()->back()->with('error', 'Anda telah memberikan penilaian untuk pesanan ini.');
+                }
+
+                abort(403, 'Anda hanya dapat memberikan ulasan untuk produk dari pesanan yang telah berstatus Selesai.');
             }
-
-            return redirect()->back()->with('error', 'Anda hanya dapat memberikan ulasan untuk produk dari pesanan yang telah berstatus Selesai.');
         }
 
         $existingReview = Review::where('orders_id_orders', $eligibleOrder->id_orders)
@@ -184,7 +193,7 @@ class ReviewController extends Controller
             'orders_id_orders' => $eligibleOrder->id_orders,
             'users_id_users' => $user->id_users,
             'rating' => $validated['rating'],
-            'comment' => $validated['comment'] ?? null,
+            'comment' => filled($validated['comment'] ?? null) ? trim($validated['comment']) : null,
         ]);
 
         return redirect()->back()->with('success', 'Ulasan Anda berhasil dikirimkan!');

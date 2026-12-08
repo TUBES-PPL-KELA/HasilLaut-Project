@@ -198,19 +198,21 @@
             <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-4" data-testid="review-form-card">
                 <div class="flex items-center justify-between">
                     <h3 class="font-bold text-base text-slate-900">Beri ulasan Anda</h3>
-                    <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-full px-2.5 py-0.5 flex items-center gap-1">
-                        <i class="bi bi-check2"></i> Selesai
-                    </span>
+                    @if($eligibleOrder || ($alreadyReviewedOrder && auth()->check()))
+                        <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-full px-2.5 py-0.5 flex items-center gap-1">
+                            <i class="bi bi-check2"></i> Selesai
+                        </span>
+                    @endif
                 </div>
 
-                @if($alreadyReviewedOrder && auth()->check() && !auth()->user()->is($eligibleOrder?->user))
+                @if($alreadyReviewedOrder && auth()->check() && !$eligibleOrder)
                     {{-- Status: Sudah Mengulas (Untuk user yang sudah punya review) --}}
                     <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
                         <p class="text-xs font-bold text-teal-800 flex items-center gap-1.5">
                             <i class="bi bi-check-circle-fill text-teal-600"></i> Anda telah memberikan penilaian untuk pesanan ini.
                         </p>
                         <p class="text-xs text-slate-500">
-                            Pesanan #{{ $alreadyReviewedOrder->order_number ?? 'HSL-251017-041' }} sudah diulas. Terima kasih!
+                            Pesanan #{{ $alreadyReviewedOrder->order_number }} sudah diulas. Terima kasih!
                         </p>
                         <button type="button" disabled class="w-full mt-2 rounded-xl bg-slate-200 text-slate-400 text-xs font-bold py-2.5 cursor-not-allowed">
                             Sudah Mengulas
@@ -287,13 +289,23 @@
                 @else
                     {{-- Status: Belum Memiliki Pesanan Selesai / Belum Login --}}
                     <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
-                        <p class="text-xs font-bold text-slate-700">Belum Dapat Memberikan Ulasan</p>
-                        <p class="text-xs text-slate-500 leading-relaxed">
-                            Anda belum memiliki pesanan berstatus Selesai untuk produk ini.
-                        </p>
-                        <button type="button" disabled class="w-full mt-2 rounded-xl bg-slate-200 text-slate-400 text-xs font-bold py-2.5 cursor-not-allowed">
-                            Beri Ulasan
-                        </button>
+                        @guest
+                            <p class="text-xs font-bold text-slate-700">Masuk untuk Memberi Ulasan</p>
+                            <p class="text-xs text-slate-500 leading-relaxed">
+                                Silakan masuk ke akun HasilLaut. Ulasan hanya dapat diberikan setelah produk diterima (status Selesai).
+                            </p>
+                            <a href="{{ route('login') }}" class="w-full mt-2 inline-flex items-center justify-center rounded-xl bg-[#1b4d3e] hover:bg-[#13372c] text-white text-xs font-bold py-2.5 transition">
+                                Masuk untuk Mengulas
+                            </a>
+                        @else
+                            <p class="text-xs font-bold text-slate-700">Belum Dapat Memberikan Ulasan</p>
+                            <p class="text-xs text-slate-500 leading-relaxed">
+                                Anda belum memiliki pesanan berstatus Selesai untuk produk ini.
+                            </p>
+                            <button type="button" disabled class="w-full mt-2 rounded-xl bg-slate-200 text-slate-400 text-xs font-bold py-2.5 cursor-not-allowed">
+                                Beri Ulasan
+                            </button>
+                        @endguest
                     </div>
                 @endif
             </div>
@@ -504,15 +516,17 @@
             @endif
 
             {{-- Status Banner Pembeli di Bagian Bawah Sesuai Mockup Figma --}}
-            <div class="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm flex items-center justify-between gap-3 text-xs text-slate-700">
-                <div class="flex items-center gap-2">
-                    <i class="bi bi-check-lg text-emerald-600 font-bold text-sm"></i>
-                    <span>Anda telah memberikan penilaian untuk pesanan ini. <span class="text-slate-400">Pesanan #{{ $alreadyReviewedOrder->order_number ?? 'HSL-251017-041' }} &bull; Ulasan terkirim</span></span>
+            @if($alreadyReviewedOrder && auth()->check())
+                <div class="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm flex items-center justify-between gap-3 text-xs text-slate-700">
+                    <div class="flex items-center gap-2">
+                        <i class="bi bi-check-lg text-emerald-600 font-bold text-sm"></i>
+                        <span>Anda telah memberikan penilaian untuk pesanan ini. <span class="text-slate-400">Pesanan #{{ $alreadyReviewedOrder->order_number }} &bull; Ulasan terkirim</span></span>
+                    </div>
+                    <span class="shrink-0 font-medium text-slate-600 bg-white border border-slate-200 px-3.5 py-1.5 rounded-xl text-xs">
+                        Sudah mengulas
+                    </span>
                 </div>
-                <span class="shrink-0 font-medium text-slate-600 bg-white border border-slate-200 px-3.5 py-1.5 rounded-xl text-xs">
-                    Sudah mengulas
-                </span>
-            </div>
+            @endif
 
         </div>
 
