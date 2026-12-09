@@ -81,6 +81,27 @@ class WelcomeTest extends DuskTestCase
         });
     }
 
+    public function test_tc_pbi09_07_guest_user_can_access_without_authentication(): void
+    {
+        $this->browse(function (Browser $browser) {
+            $browser->visit('/')
+                ->assertPathIs('/')
+                ->assertSee('HASILLAUT')
+                ->assertSee('Cari Produk')
+                ->assertSee('Area Pembeli');
+        });
+    }
+
+    public function test_tc_pbi09_08_dynamic_database_statistics_rendered_even_when_empty(): void
+    {
+        $this->browse(function (Browser $browser) {
+            $browser->visit('/')
+                ->assertSee('Total Stok Tangkapan Aktif')
+                ->assertSee('Mitra Terhubung')
+                ->assertSee('Varian Produk Laut');
+        });
+    }
+
     private function createTopTrendProduct(string $name, int $stock): Product
     {
         $category = Category::create(['name' => 'Ikan Segar']);

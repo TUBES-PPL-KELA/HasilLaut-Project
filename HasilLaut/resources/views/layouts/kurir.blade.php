@@ -1,20 +1,36 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="id">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Aplikasi Kurir - HasilLaut</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>@yield('title', 'HasilLaut | Kurir Internal')</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    @stack('styles')
 </head>
-<body class="bg-gray-100 pb-20"> <!-- pb-20 memberi jarak agar tidak tertutup bottom navbar -->
+<body class="min-h-screen bg-[#f8fafc] font-sans text-slate-800 antialiased">
 
-    <!-- Area Konten Utama Peta & Tugas -->
-    <main class="p-4">
-        @yield('content')
-    </main>
+    {{-- Partial Sidebar Kurir --}}
+    @include('partials.sidebar-kurir')
 
-    <!-- Memanggil partials navigasi kurir (diletakkan di bawah) -->
-    @include('partials.navbar-kurir')
+    {{-- Kolom Kanan Utama --}}
+    <div class="flex min-h-screen flex-col lg:pl-64">
+        
+        {{-- Partial Navbar / Breadcrumb Kurir --}}
+        @include('partials.navbar-kurir')
 
+        {{-- Konten Utama Halaman --}}
+        <main class="mx-auto w-full max-w-[1440px] flex-1 px-6 lg:px-8 py-6">
+            @yield('content')
+        </main>
+
+        {{-- Partial Footer Kurir --}}
+        @include('partials.footer-kurir')
+        
+    </div>
+
+    @stack('scripts')
 </body>
 </html>

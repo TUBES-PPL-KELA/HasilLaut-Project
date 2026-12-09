@@ -4,30 +4,51 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\WelcomeController;
 use App\Http\Controllers\KatalogController;
+use App\Http\Controllers\PencarianProdukController;
+use App\Http\Controllers\PencarianIkanController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CheckoutController;
+use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PembeliProfileController;
+use App\Http\Controllers\ReviewController;
+use App\Http\Controllers\BuyerOrderTrackingController;
+use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\StockAdjustmentController;
 use App\Http\Controllers\FlashSaleController;
+use App\Http\Controllers\OrderPackingController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\OrderMonitoringController;
 use App\Http\Controllers\AdminUserController;
-use App\Http\Controllers\AdminDashboardController;
+use App\Http\Controllers\KurirTaskController;
+use App\Http\Controllers\KurirDeliveryController;
 
 /*
 |--------------------------------------------------------------------------
 | 1. HALAMAN PUBLIK & WEBHOOK EKSTERNAL
 |--------------------------------------------------------------------------
-| Dapat diakses oleh siapa saja tanpa perlu login.
+| Dapat diakses oleh siapa saja (termasuk Pengunjung Tamu) tanpa perlu login.
 */
 
 // Halaman Beranda (Landing Page)
 Route::get('/', WelcomeController::class)->name('welcome');
 
-// Webhook Notifikasi Pembayaran Midtrans 
+// Webhook Notifikasi Pembayaran Midtrans
 // Dikecualikan dari verifikasi CSRF di bootstrap/app.php
 Route::post('/midtrans/webhook', [CheckoutController::class, 'webhook'])->name('midtrans.webhook');
+
+// Rute Langsung Akses Modul Ulasan & Penilaian (PBI-17 / FR-19)
+Route::get('/ulasan', [ReviewController::class, 'landingReview'])->name('ulasan.index');
+Route::get('/pembeli/ulasan', [ReviewController::class, 'landingReview'])->name('pembeli.ulasan.index');
+
+// Katalog, Pencarian Ikan, Detail Produk & Ulasan Produk (Bisa diakses sebelum login)
+Route::get('/pembeli/pencarian-ikan', [PencarianIkanController::class, 'index'])->name('pembeli.pencarian-ikan');
+Route::prefix('pembeli')->name('pembeli.')->group(function () {
+    Route::get('/katalog', [KatalogController::class, 'index'])->name('katalog');
+    Route::get('/produk/{id}', [KatalogController::class, 'show'])->name('produk.detail');
+    Route::get('/produk/{id}/ulasan', [ReviewController::class, 'index'])->name('produk.reviews');
+});
 
 
 /*
@@ -58,20 +79,14 @@ Route::post('/logout', [AuthController::class, 'logout'])
 |--------------------------------------------------------------------------
 | 3. AREA PEMBELI (WAJIB LOGIN & ROLE: PEMBELI)
 |--------------------------------------------------------------------------
-| Pengunjung tanpa login otomatis diarahkan ke halaman /login.
-| Fitur pencarian ikan sudah terintegrasi langsung ke dalam KatalogController.
+| Fitur keranjang belanja, transaksi checkout, profil, ulasan, dan
+| pelacakan pesanan aktif pembeli.
 */
 
 Route::middleware(['auth', 'role:pembeli'])->group(function () {
 
     // Grup Route dengan prefix URL '/pembeli/...' dan prefix nama 'pembeli....'
     Route::prefix('pembeli')->name('pembeli.')->group(function () {
-        // Katalog Produk & Pencarian Ikan (terintegrasi dengan PencarianIkanController)
-        Route::get('/katalog', [KatalogController::class, 'index'])->name('katalog');
-
-        // Detail Produk (Reguler maupun Item Flash Sale)
-        Route::get('/produk/{id}', [KatalogController::class, 'show'])->name('produk.detail');
-
         // Halaman & Proses Checkout Pesanan
         Route::get('/checkout', [CheckoutController::class, 'index'])->name('checkout.index');
         Route::post('/checkout/process', [CheckoutController::class, 'store'])->name('checkout.store');
@@ -79,16 +94,27 @@ Route::middleware(['auth', 'role:pembeli'])->group(function () {
         // Pengaturan Profil & Alamat Pengiriman Pembeli
         Route::get('/profile/edit', [PembeliProfileController::class, 'edit'])->name('profile.edit');
         Route::put('/profile/update', [PembeliProfileController::class, 'update'])->name('profile.update');
+
+        // Kirim Penilaian & Ulasan Produk (PBI-17 / FR-19)
+        Route::post('/produk/{id}/ulasan', [ReviewController::class, 'store'])->name('produk.reviews.store');
     });
 
     // Manajemen Keranjang Belanja (Dipisah dari prefix agar nama route tetap ringkas)
     Route::get('/pembeli/keranjang', [CartController::class, 'index'])->name('pembeli.cart');
     Route::post('/keranjang/tambah', [CartController::class, 'store'])->name('cart.store');
     Route::match(['put', 'patch'], '/pembeli/cart/{id}', [CartController::class, 'update'])->name('cart.update');
+    Route::match(['put', 'patch'], '/keranjang/update/{id}', [CartController::class, 'update']);
     Route::delete('/keranjang/hapus/{id}', [CartController::class, 'destroy'])->name('cart.destroy');
 
     // Halaman Status Pesanan setelah pembayaran Midtrans / COD
     Route::get('/pesanan/status', [CheckoutController::class, 'status'])->name('pembeli.pesanan.status');
+});
+
+// Modul Pelacakan Status Pesanan & Lokasi Kurir Pembeli (PBI-16 / PBI-20)
+Route::middleware(['auth'])->prefix('pesanan-saya')->name('buyer.orders.')->group(function () {
+    Route::get('/', [BuyerOrderTrackingController::class, 'index'])->name('index');
+    Route::get('/{id_orders}', [BuyerOrderTrackingController::class, 'show'])->name('show');
+    Route::get('/{id_orders}/live-location', [BuyerOrderTrackingController::class, 'getLiveLocation'])->name('live');
 });
 
 
@@ -96,7 +122,8 @@ Route::middleware(['auth', 'role:pembeli'])->group(function () {
 |--------------------------------------------------------------------------
 | 4. AREA ADMIN (WAJIB LOGIN & ROLE: ADMIN)
 |--------------------------------------------------------------------------
-| Mengelola produk, stok gudang, kategori, flash sale, dan pesanan masuk.
+| Mengelola dasbor analitik, produk, stok gudang, kategori, flash sale,
+| pengemasan pesanan, penugasan kurir, monitoring, dan manajemen pengguna.
 */
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
@@ -113,7 +140,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::put('/admin/product/{id}', [ProductController::class, 'update'])->whereNumber('id')->name('admin.product.update');
     Route::delete('/admin/product/{id}', [ProductController::class, 'destroy'])->whereNumber('id')->name('admin.product.destroy');
 
-    // Manajemen Kategori Produk (Sudah mencakup index, create, store, edit, update, destroy)
+    // Manajemen Kategori Produk (Mencakup index, create, store, edit, update, destroy)
     Route::resource('/admin/category', CategoryController::class)->names('admin.category');
 
     // Modul PBI-02: Penyesuaian Stok Defect / Rusak
@@ -130,11 +157,27 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         Route::delete('/hentikan/{id}', [FlashSaleController::class, 'destroy'])->name('admin.flash_sale.destroy');
     });
 
-    // Modul PBI-04: Manajemen Pesanan Masuk & Operasional Hub
-    Route::get('/admin/pesanan-masuk', [OrderController::class, 'index'])->name('admin.orders.index');
-    Route::match(['put', 'patch'], '/admin/pesanan-masuk/{id}/operasional', [OrderController::class, 'updateOperational'])
+    // Modul PBI-05: Manajemen Penyiapan & Pengemasan Pesanan
+    Route::prefix('admin/pesanan-masuk')->name('admin.packing.')->group(function () {
+        Route::get('/', [OrderPackingController::class, 'index'])->name('index');
+        Route::get('/{id}/packing', [OrderPackingController::class, 'show'])->whereNumber('id')->name('show');
+        Route::post('/{id}/packing', [OrderPackingController::class, 'markAsPacked'])->whereNumber('id')->name('update');
+    });
+
+    // Modul PBI-04 & PBI-06: Penugasan Kurir Berbasis Ketersediaan & Operasional Hub
+    Route::get('/admin/penugasan-kurir', [OrderController::class, 'index'])->name('admin.orders.index');
+    Route::match(['put', 'patch'], '/admin/penugasan-kurir/{id}/operasional', [OrderController::class, 'updateOperational'])
         ->whereNumber('id')
         ->name('admin.orders.update-operational');
+    Route::post('/admin/penugasan-kurir/{id}/batal', [OrderController::class, 'cancelAssignment'])
+        ->whereNumber('id')
+        ->name('admin.orders.cancel-assignment');
+
+    // Modul PBI-07: Pemantauan Operasional Pesanan
+    Route::prefix('admin/monitoring-pesanan')->name('admin.monitoring.')->group(function () {
+        Route::get('/', [OrderMonitoringController::class, 'index'])->name('index');
+        Route::get('/{id}', [OrderMonitoringController::class, 'show'])->whereNumber('id')->name('show');
+    });
 
     // Modul Manajemen Pengguna (Admin, Kurir, Pembeli)
     Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users.index');
@@ -148,11 +191,24 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 |--------------------------------------------------------------------------
 | 5. AREA KURIR (WAJIB LOGIN & ROLE: KURIR)
 |--------------------------------------------------------------------------
-| Halaman sementara untuk Sprint 2 sampai modul pengiriman kurir selesai.
+| Manajemen tugas pengiriman, detail tujuan, navigasi peta, dan notifikasi.
 */
 
 Route::middleware(['auth', 'role:kurir'])->group(function () {
     Route::get('/kurir/tugas-pengiriman', function () {
         return view('kurir.tugas');
     })->name('kurir.tugas');
+
+    // Modul PBI-19: Detail Tujuan & Peta Navigasi Kurir
+    Route::get('/kurir/tugas-pengiriman/{order}', [KurirDeliveryController::class, 'show'])
+        ->whereNumber('order')
+        ->name('kurir.tugas.show');
+    Route::post('/kurir/tugas-pengiriman/{order}/status', [KurirDeliveryController::class, 'updateStatus'])
+        ->whereNumber('order')
+        ->name('kurir.tugas.update-status');
+
+    // API Tugas & Notifikasi Kurir
+    Route::get('/api/tugas', [KurirTaskController::class, 'tasks'])->name('kurir.api.tasks');
+    Route::get('/api/notifikasi', [KurirTaskController::class, 'notifications'])->name('kurir.api.notifications');
+    Route::patch('/api/notifikasi/{id}/read', [KurirTaskController::class, 'markAsRead'])->name('kurir.api.notifications.read');
 });

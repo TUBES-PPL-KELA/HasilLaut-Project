@@ -44,8 +44,24 @@ class Product extends Model
         return $this->hasMany(InventoryBatch::class, 'product_id_product', 'id_product');
     }
 
+    public function reviews()
+    {
+        return $this->hasMany(Review::class, 'product_id_product', 'id_product');
+    }
+
     public function getTotalStockAttribute()
     {
         return $this->inventoryBatches()->sum('stock');
+    }
+
+    public function getAverageRatingAttribute()
+    {
+        $avg = $this->reviews()->avg('rating');
+        return $avg ? round($avg, 1) : 0.0;
+    }
+
+    public function getTotalReviewsAttribute()
+    {
+        return $this->reviews()->count();
     }
 }

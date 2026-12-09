@@ -3,7 +3,30 @@
 @section('title', $product->name . ' - HasilLaut')
 
 @section('content')
-<div class="space-y-8 pb-12">
+<div class="space-y-6 pb-12">
+
+    {{-- Bar Navigasi Kembali ke Katalog & Breadcrumb --}}
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200/80 px-4 py-3 shadow-sm">
+        <div class="flex items-center gap-3 min-w-0">
+            <a href="{{ route('pembeli.katalog') }}"
+               class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-[#013137] hover:text-white hover:border-[#013137] px-3.5 py-1.5 text-xs font-bold text-slate-700 transition shrink-0">
+                <i class="bi bi-arrow-left"></i>
+                <span>Kembali ke Katalog</span>
+            </a>
+
+            <nav class="hidden sm:flex items-center gap-2 text-xs text-slate-400 truncate" aria-label="Breadcrumb">
+                <a href="{{ route('pembeli.katalog') }}" class="hover:text-slate-600 transition">Katalog Ikan</a>
+                <span>/</span>
+                <span class="text-slate-700 font-semibold truncate">{{ $product->name }}</span>
+            </nav>
+        </div>
+
+        <a href="{{ route('pembeli.produk.reviews', $product->id_product) }}"
+           class="inline-flex items-center gap-1.5 text-xs font-bold text-[#013137] hover:underline shrink-0">
+            <i class="bi bi-star-fill text-amber-400"></i>
+            <span>Ulasan &amp; Penilaian ({{ $product->total_reviews ?? 0 }})</span>
+        </a>
+    </div>
 
     {{-- Notifikasi Sukses / Error dari Cart --}}
     @if(session('success'))
@@ -75,8 +98,8 @@
 
                     {{-- Rating & Stok --}}
                     <div class="flex flex-wrap items-center gap-2.5 text-xs lg:text-sm text-slate-500">
-                        <span class="text-amber-500 font-bold">★★★★★ <span class="text-slate-700">4.8</span></span>
-                        <span>(124 Ulasan)</span>
+                        <a href="{{ route('pembeli.produk.reviews', $product->id_product) }}" class="text-amber-500 font-bold hover:underline">★★★★★ <span class="text-slate-700">{{ $product->average_rating ?? 4.8 }}</span></a>
+                        <a href="{{ route('pembeli.produk.reviews', $product->id_product) }}" class="hover:underline">({{ $product->total_reviews ?? 124 }} Ulasan)</a>
                         <span>&bull;</span>
                         <span class="font-semibold {{ $availableStock > 0 ? 'text-slate-700' : 'text-rose-600' }}">
                             Stok Tersedia: {{ rtrim(rtrim(number_format($availableStock, 2, ',', '.'), '0'), ',') }} kg
@@ -181,7 +204,12 @@
 
     {{-- Section Ulasan & Penilaian Pembeli --}}
     <div class="bg-white rounded-3xl border border-slate-200/80 p-6 lg:p-8 shadow-sm space-y-5">
-        <h2 class="font-bold text-lg text-slate-900">Ulasan & Penilaian Pembeli</h2>
+        <div class="flex items-center justify-between">
+            <h2 class="font-bold text-lg text-slate-900">Ulasan &amp; Penilaian Pembeli</h2>
+            <a href="{{ route('pembeli.produk.reviews', $product->id_product) }}" class="text-xs font-bold text-[#013137] hover:underline flex items-center gap-1">
+                Buka Halaman Ulasan &amp; Penilaian &rarr;
+            </a>
+        </div>
 
         <div class="divide-y divide-slate-100 text-xs lg:text-sm">
             <div class="pb-4">

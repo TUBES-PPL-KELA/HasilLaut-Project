@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use App\Models\Category;
 use App\Models\FlashSaleItem;
 use App\Models\Product;
@@ -10,11 +11,19 @@ use App\Models\Product;
 
 class KatalogController extends Controller
 {
-public function index(Request $request, PencarianIkanController $pencarianController)
+    public function index(Request $request, PencarianIkanController $pencarianController)
     {
         $categoryId = $request->query('category');
+        $selectedHub = $request->query('hub');
+        $sort = $request->query('sort', 'latest');
 
         $categories = Category::all();
+        $availableHubs = Product::query()
+            ->whereNotNull('hub_name')
+            ->where('hub_name', '!=', '')
+            ->distinct()
+            ->pluck('hub_name')
+            ->values();
 
         // 1. Ambil daftar Flash Sale yang masih punya stok
         $flashSaleQuery = FlashSaleItem::with(['inventoryBatch.product.category', 'discount'])
@@ -35,6 +44,12 @@ public function index(Request $request, PencarianIkanController $pencarianContro
             });
         }
 
+        if ($selectedHub) {
+            $flashSaleQuery->whereHas('inventoryBatch.product', function ($q) use ($selectedHub) {
+                $q->whereRaw('LOWER(hub_name) LIKE ?', ['%' . Str::lower($selectedHub) . '%']);
+            });
+        }
+
         $flashSaleItems = $flashSaleQuery->get();
 
         // Data ringkasan untuk Banner Promo
@@ -48,7 +63,11 @@ public function index(Request $request, PencarianIkanController $pencarianContro
             $productQuery->where('categories_id_categories', $categoryId);
         }
 
-        // Suntikkan logika filter pencarian dari PencarianIkanController
+        if ($selectedHub) {
+            $productQuery->whereRaw('LOWER(hub_name) LIKE ?', ['%' . Str::lower($selectedHub) . '%']);
+        }
+
+        // Suntikkan logika filter pencarian dari PencarianIkanController (PBI-11)
         $search = $pencarianController->index($request, $productQuery);
 
         $activeFlashSaleStockByBatch = FlashSaleItem::where('stock', '>', 0)
@@ -64,14 +83,25 @@ public function index(Request $request, PencarianIkanController $pencarianContro
             return $product;
         });
 
+        // Terapkan sorting fleksibel
+        $products = match ($sort) {
+            'price_asc' => $products->sortBy('price')->values(),
+            'price_desc' => $products->sortByDesc('price')->values(),
+            'stock_desc' => $products->sortByDesc('available_stock')->values(),
+            default => $products,
+        };
+
         return view('pembeli.katalog', compact(
             'categories',
+            'availableHubs',
             'flashSaleItems',
             'maxDiscount',
             'totalPromoStock',
             'products',
             'search',
-            'categoryId'
+            'categoryId',
+            'selectedHub',
+            'sort'
         ));
     }
 

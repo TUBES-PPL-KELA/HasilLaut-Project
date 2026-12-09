@@ -147,10 +147,11 @@
             border-radius: 8px;
             font-size: 12px;
             font-weight: 700;
-            transition: background .2s, border-color .2s, transform .2s;
+            transition: background .2s ease, border-color .2s ease, transform .2s ease, box-shadow .2s ease;
         }
 
-        .button:hover { transform: translateY(-1px); }
+        .button:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 7px 18px rgba(0, 0, 0, .2); }
+        .button:focus-visible { outline: 3px solid #9bd5c3; outline-offset: 3px; }
         .button-primary { background: var(--ocean-teal); color: #fff; }
         .button-primary:hover { background: var(--dusty-turq); }
         .button-outline { border-color: rgba(255,255,255,.62); background: rgba(255,255,255,.08); color: #fff; }
@@ -159,16 +160,109 @@
         .stats {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
+            align-items: start;
             gap: 16px;
             margin-top: 20px;
         }
 
         .stat-card {
+            position: relative;
+            align-self: start;
             min-height: 150px;
             padding: 20px;
             border: 1px solid var(--border);
             border-radius: 12px;
             background: #fff;
+            transition: transform .32s cubic-bezier(.2,.8,.2,1), border-color .28s ease, box-shadow .32s cubic-bezier(.2,.8,.2,1), background-color .28s ease;
+        }
+
+        .stat-summary { display: block; cursor: pointer; list-style: none; }
+        .stat-summary::-webkit-details-marker { display: none; }
+        .stat-summary:focus-visible { outline: 3px solid var(--pale-ice); outline-offset: 5px; border-radius: 5px; }
+        .stat-hint { display: inline-flex; align-items: center; gap: 5px; margin-top: 11px; color: var(--ocean-teal); font-size: 10px; font-weight: 700; }
+        .stat-hint i { transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+        .stat-card[open] .stat-hint i { transform: rotate(180deg); }
+
+        .stat-card[open], .stat-card:focus-within {
+            transform: translateY(-4px);
+            border-color: var(--ocean-teal);
+            box-shadow: 0 12px 26px rgba(1, 49, 55, .10);
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            .stat-card:hover {
+                transform: translateY(-6px);
+                border-color: var(--ocean-teal);
+                box-shadow: 0 12px 26px rgba(1, 49, 55, .10);
+            }
+
+            .stat-card:hover .stat-icon {
+                transform: scale(1.08);
+                background: var(--ocean-teal);
+                color: #fff;
+            }
+
+            .stat-card:hover .stat-description { color: var(--ocean-teal); }
+
+            .stat-card:hover .stat-hint i { transform: rotate(180deg); }
+        }
+
+        .stat-icon { transition: transform .32s cubic-bezier(.2,.8,.2,1), background .28s ease, color .28s ease; }
+
+        .stat-details {
+            display: grid;
+            grid-template-rows: 0fr;
+            margin-top: 0;
+            padding-top: 0;
+            border-top: 1px solid transparent;
+            opacity: 0;
+            visibility: hidden;
+            transition: grid-template-rows .38s cubic-bezier(.2,.8,.2,1), opacity .24s ease, margin-top .32s ease, padding-top .32s ease, border-color .24s ease, visibility 0s linear .38s;
+        }
+
+        .stat-details-inner { min-height: 0; overflow: hidden; }
+
+        .stat-card.is-expanded > .stat-details {
+            grid-template-rows: 1fr;
+            margin-top: 14px;
+            padding-top: 13px;
+            border-top-color: var(--border);
+            opacity: 1;
+            visibility: visible;
+            transition-delay: 0s;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            .stat-card:hover .stat-number { color: var(--ocean-teal); }
+        }
+
+        .stat-card .stat-details-title { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; font-size: 10px; }
+        .stat-details-title i { color: var(--ocean-teal); }
+        .stat-detail-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+        .stat-detail-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; font-size: 10px; line-height: 1.5; }
+        .stat-detail-name { font-weight: 600; }
+        .stat-detail-meta { display: block; color: var(--muted); font-size: 9px; }
+        .stat-detail-value { flex: 0 0 auto; color: var(--ocean-teal); font-weight: 700; }
+        .stat-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+        .stat-pill { padding: 6px 8px; border: 1px solid #dce9e9; border-radius: 999px; background: #f4f8f8; color: var(--midnight-teal); font-size: 9px; line-height: 1.2; }
+        .stat-card .stat-note { margin: 9px 0 0; color: var(--muted); font-size: 9px; line-height: 1.5; }
+        .stat-product-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid #edf1f1; font-size: 10px; transition: color .2s ease, padding-left .2s ease; }
+        .stat-product-link:last-child { border-bottom: 0; }
+        .stat-product-link:hover { padding-left: 4px; color: var(--ocean-teal); }
+        .stat-product-link i, .stat-catalog-link i { transition: transform .2s ease; }
+        .stat-product-link:hover i, .stat-catalog-link:hover i { transform: translateX(3px); }
+        .stat-catalog-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 11px; color: var(--ocean-teal); font-size: 10px; font-weight: 700; transition: color .2s ease; }
+        .stat-catalog-link:hover { color: var(--midnight-teal); }
+
+        @media (hover: none) {
+            .stat-card:active {
+                transform: scale(.985);
+                border-color: var(--soft-seafoam);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .stat-card, .stat-icon, .stat-hint i, .stat-details, .stat-product-link, .stat-product-link i, .stat-catalog-link, .stat-catalog-link i { transition: none; }
         }
 
         .stat-icon {
@@ -182,9 +276,9 @@
             font-size: 15px;
         }
 
-        .stat-card h2 { margin: 10px 0 2px; font-size: 25px; letter-spacing: -.04em; }
+        .stat-card .stat-number { display: block; margin: 10px 0 2px; font-size: 25px; letter-spacing: -.04em; }
         .stat-card strong { display: block; font-size: 11px; }
-        .stat-card p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+        .stat-card .stat-description { display: block; margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
 
         .products-section { padding-top: 31px; }
 
@@ -258,7 +352,7 @@
             .hero-content { padding: 32px 26px; }
             .stats { gap: 10px; }
             .stat-card { min-height: 140px; padding: 14px; }
-            .stat-card h2 { font-size: 21px; }
+            .stat-card .stat-number { font-size: 21px; }
             .product-grid { gap: 10px; }
             .product-image { height: 135px; }
             .product-body { padding: 11px; }
@@ -270,9 +364,10 @@
             .site-header { height: 60px; }
             .brand { gap: 8px; font-size: 13px; }
             .brand img { width: 35px; height: 32px; }
-            .header-actions { gap: 7px; }
+            .header-actions { gap: 5px; }
             .header-actions .icon-link:nth-child(2) { display: none; }
-            .buyer-link { height: 34px; padding: 0 11px; }
+            .buyer-link { height: 32px; padding: 0 8px; font-size: 11px; gap: 4px; }
+            .header-inner { width: calc(100% - 16px); }
             .page-content { padding-top: 15px; }
             .hero { min-height: 330px; border-radius: 12px; }
             .hero-content { padding: 27px 20px; }
@@ -280,7 +375,7 @@
             .hero p { font-size: 12px; }
             .stats { grid-template-columns: 1fr; }
             .stat-card { min-height: 0; }
-            .stat-card h2 { margin-top: 7px; }
+            .stat-card .stat-number { margin-top: 7px; }
             .product-grid { grid-template-columns: 1fr; gap: 13px; }
             .product-image { height: 190px; }
             .product-body { padding: 14px; }
@@ -298,17 +393,20 @@
                 <span>HASILLAUT</span>
             </a>
             <nav class="header-actions" aria-label="Navigasi utama">
+                <a class="buyer-link" href="{{ route('pembeli.katalog') }}"><i class="bi bi-search"></i> Cari Produk</a>
+                <a class="buyer-link" href="{{ route('ulasan.index') }}" title="Lihat Ulasan & Penilaian Produk"><i class="bi bi-star-fill" style="color: #f59e0b;"></i> Ulasan</a>
+                <a class="icon-link" href="{{ route('pembeli.cart') }}" aria-label="Keranjang Belanja"><i class="bi bi-cart3"></i></a>
+
                 @guest
                     <a class="buyer-link" href="{{ route('login') }}"><i class="bi bi-box-arrow-in-right"></i> Masuk</a>
                     <a class="buyer-link" href="{{ route('register') }}" style="background: var(--midnight-teal); color: #fff; border-color: var(--midnight-teal);"><i class="bi bi-person-plus"></i> Daftar</a>
+                    <a class="buyer-link" href="{{ route('login') }}"><i class="bi bi-person"></i> Area Pembeli</a>
                 @endguest
 
                 @auth
                     @if(Auth::user()->role === 'pembeli')
-                        <a class="buyer-link" href="{{ route('pembeli.katalog') }}"><i class="bi bi-search"></i> Katalog ikan</a>
-                        <a class="icon-link" href="{{ route('pembeli.cart') }}" aria-label="Keranjang Belanja"><i class="bi bi-cart3"></i></a>
                         <a class="icon-link" href="{{ route('pembeli.profile.edit') }}" aria-label="Pengaturan Profil & Alamat"><i class="bi bi-gear"></i></a>
-                        <a class="buyer-link" href="{{ route('pembeli.profile.edit') }}"><i class="bi bi-person"></i> {{ Auth::user()->name }}</a>
+                        <a class="buyer-link" href="{{ route('pembeli.profile.edit') }}"><i class="bi bi-person-check"></i> {{ Auth::user()->name }}</a>
                     @elseif(Auth::user()->role === 'admin')
                         <a class="buyer-link" href="{{ route('admin.dashboard') }}"><i class="bi bi-speedometer2"></i> Dashboard Admin</a>
                     @elseif(Auth::user()->role === 'kurir')
@@ -338,31 +436,89 @@
                 <h1 id="hero-title">Ikan Segar Langsung dari Nelayan, Pesisir ke Dapur Anda</h1>
                 <p>Dapatkan produk laut berkualitas tanpa perantara. Setiap pembelian Anda membantu mewujudkan kesejahteraan dan harga yang adil bagi nelayan tradisional Indonesia.</p>
                 <div class="hero-buttons">
-                    <a class="button button-primary" href="{{ route('pembeli.katalog') }}" data-testid="landing-primary-cta">Beli Ikan Segar <i class="bi bi-arrow-right"></i></a>
-                    <a class="button button-outline" href="{{ route('pembeli.katalog') }}" data-testid="landing-catalog-cta">Jelajahi Katalog</a>
+                    <a class="button button-primary" href="#produk-unggulan" data-testid="landing-primary-cta">Beli Ikan Segar <i class="bi bi-arrow-right"></i></a>
+                    <a class="button button-outline" href="#produk-unggulan" data-testid="landing-catalog-cta">Jelajahi Katalog</a>
                 </div>
             </div>
         </section>
 
         <section id="tentang" class="stats" aria-label="Hasil dan layanan HasilLaut">
-            <article class="stat-card">
-                <span class="stat-icon"><i class="bi bi-basket2-fill"></i></span>
-                <h2>12.5+ Ton</h2>
-                <strong>Total Ikan Terjual</strong>
-                <p>Hasil tangkapan segar yang berhasil didistribusikan langsung dari HasilLaut Hub ke konsumen.</p>
-            </article>
-            <article class="stat-card">
-                <span class="stat-icon"><i class="bi bi-people-fill"></i></span>
-                <h2>450+</h2>
-                <strong>Nelayan Terhubung</strong>
-                <p>Nelayan tradisional pesisir yang telah menjadi mitra dan mendapatkan harga jual adil.</p>
-            </article>
-            <article class="stat-card">
-                <span class="stat-icon"><i class="bi bi-shield-fill-check"></i></span>
-                <h2>100%</h2>
-                <strong>Jaminan Rantai Cold Chain</strong>
-                <p>Pengemasan berpendingin standar menjaga kesegaran ikan hingga tiba di lokasi Anda.</p>
-            </article>
+            <details class="stat-card">
+                <summary class="stat-summary">
+                    <span class="stat-icon"><i class="bi bi-basket2-fill" aria-hidden="true"></i></span>
+                    <span class="stat-number" role="heading" aria-level="2">{{ ($stats['total_stok_kg'] ?? 0) > 0 ? number_format($stats['total_stok_kg'], 0, ',', '.') . ' kg' : '0 kg' }}</span>
+                    <strong>Total Stok Tangkapan Aktif</strong>
+                    <span class="stat-description">Ikan segar yang siap didistribusikan langsung dari HasilLaut Hub pesisir ke konsumen.</span>
+                    <span class="stat-hint">Lihat rincian stok <i class="bi bi-chevron-down" aria-hidden="true"></i></span>
+                </summary>
+                <div class="stat-details">
+                    <div class="stat-details-inner">
+                        <strong class="stat-details-title"><i class="bi bi-box-seam" aria-hidden="true"></i> Contoh stok aktif di inventaris</strong>
+                        @if($produkStokAktif->isNotEmpty())
+                            <ul class="stat-detail-list">
+                                @foreach($produkStokAktif as $product)
+                                    <li class="stat-detail-item">
+                                        <span><span class="stat-detail-name">{{ $product->name }}</span><span class="stat-detail-meta">{{ $product->hub_name ?: 'Hub belum dicantumkan' }}</span></span>
+                                        <span class="stat-detail-value">{{ number_format((float) $product->available_stock, 0, ',', '.') }} kg</span>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        @else
+                            <p class="stat-note">Belum ada produk dengan batch stok aktif.</p>
+                        @endif
+                        <p class="stat-note">Rincian ini terhubung ke inventaris batch; angka utama menjumlahkan semua batch yang stoknya masih tersedia.</p>
+                    </div>
+                </div>
+            </details>
+            <details class="stat-card">
+                <summary class="stat-summary">
+                    <span class="stat-icon"><i class="bi bi-people-fill" aria-hidden="true"></i></span>
+                    <span class="stat-number" role="heading" aria-level="2">{{ ($stats['total_nelayan'] ?? 0) > 0 ? number_format($stats['total_nelayan'], 0, ',', '.') : '0' }}</span>
+                    <strong>Mitra Terhubung</strong>
+                    <span class="stat-description">Akun nelayan yang terdaftar sebagai mitra di sistem HasilLaut.</span>
+                    <span class="stat-hint">Lihat mitra <i class="bi bi-chevron-down" aria-hidden="true"></i></span>
+                </summary>
+                <div class="stat-details">
+                    <div class="stat-details-inner">
+                        <strong class="stat-details-title"><i class="bi bi-person-check" aria-hidden="true"></i> Akun dengan peran nelayan</strong>
+                        @if($nelayanMitra->isNotEmpty())
+                            <div class="stat-pills">
+                                @foreach($nelayanMitra as $mitra)
+                                    <span class="stat-pill">{{ $mitra->name }}</span>
+                                @endforeach
+                                @if(($stats['total_nelayan'] ?? 0) > $nelayanMitra->count())
+                                    <span class="stat-pill">+{{ $stats['total_nelayan'] - $nelayanMitra->count() }} lainnya</span>
+                                @endif
+                            </div>
+                        @else
+                            <p class="stat-note">Belum ada akun dengan peran nelayan yang terdaftar.</p>
+                        @endif
+                        <p class="stat-note">Daftar ini memakai akun pengguna berperan nelayan. Proyek belum memiliki tabel organisasi atau paguyuban mitra.</p>
+                    </div>
+                </div>
+            </details>
+            <details class="stat-card">
+                <summary class="stat-summary">
+                    <span class="stat-icon"><i class="bi bi-shield-fill-check" aria-hidden="true"></i></span>
+                    <span class="stat-number" role="heading" aria-level="2">{{ ($stats['total_produk'] ?? 0) > 0 ? number_format($stats['total_produk'], 0, ',', '.') : '0' }}</span>
+                    <strong>Varian Produk Laut</strong>
+                    <span class="stat-description">Pilihan tangkapan ikan dan komoditas laut berkualitas standar cold chain.</span>
+                    <span class="stat-hint">Jelajahi produk <i class="bi bi-chevron-down" aria-hidden="true"></i></span>
+                </summary>
+                <div class="stat-details">
+                    <div class="stat-details-inner">
+                        <strong class="stat-details-title"><i class="bi bi-fish" aria-hidden="true"></i> Pilihan yang memiliki stok aktif</strong>
+                        @forelse($produkStokAktif as $product)
+                            <a class="stat-product-link" href="{{ auth()->check() ? route('pembeli.produk.detail', $product->id_product) : route('login') }}">
+                                <span>{{ $product->name }}</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+                            </a>
+                        @empty
+                            <p class="stat-note">Belum ada varian dengan stok aktif untuk ditampilkan.</p>
+                        @endforelse
+                        <a class="stat-catalog-link" href="{{ auth()->check() ? route('pembeli.katalog') : route('login') }}">Lihat katalog <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                    </div>
+                </div>
+            </details>
         </section>
 
         <section id="produk-unggulan" class="products-section" aria-labelledby="products-title">
@@ -371,26 +527,27 @@
                     <h2 id="products-title">Produk Unggulan Hari Ini</h2>
                     <p>Tangkapan segar terbaik yang masuk melalui HasilLaut Hub pesisir.</p>
                 </div>
-                <a class="text-link" href="{{ route('pembeli.katalog') }}">Lihat semua <i class="bi bi-arrow-right"></i></a>
+                <a class="text-link" href="{{ auth()->check() ? route('pembeli.katalog') : route('login') }}">Lihat semua <i class="bi bi-arrow-right"></i></a>
             </div>
             <div class="product-grid" data-testid="top-trend-products">
                 @forelse($topTrendProducts as $product)
                     <article class="product-card" data-testid="top-trend-product">
                         <div class="product-image">
-                            @if($product->image)
-                                <img src="{{ asset('storage/' . $product->image) }}" alt="{{ $product->name }}" loading="lazy">
-                            @else
-                                <img src="https://images.unsplash.com/photo-1753537358141-a72fbfea529c?auto=format&fit=crop&w=900&q=85" alt="{{ $product->name }}" loading="lazy">
-                            @endif
+                            @php
+                                $imageUrl = $product->image
+                                    ? (\Illuminate\Support\Str::startsWith($product->image, ['http://', 'https://']) ? $product->image : asset('storage/' . $product->image))
+                                    : 'https://images.unsplash.com/photo-1753537358141-a72fbfea529c?auto=format&fit=crop&w=900&q=85';
+                            @endphp
+                            <img src="{{ $imageUrl }}" alt="{{ $product->name }}" loading="lazy" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1753537358141-a72fbfea529c?auto=format&fit=crop&w=900&q=85';">
                             <span class="product-tag">Top Tren</span>
                         </div>
                         <div class="product-body">
                             <h3>{{ $product->name }}</h3>
-                            <span class="product-origin"><i class="bi bi-geo-alt-fill"></i> Hub Pangandaran</span>
+                            <span class="product-origin"><i class="bi bi-geo-alt-fill"></i> {{ $product->hub_name ?: 'Hub Pangandaran' }}</span>
                             <p class="product-price">Rp {{ number_format($product->price, 0, ',', '.') }} / kg</p>
                             <div class="product-bottom">
                                 <span class="seller">Stok: {{ number_format($product->available_stock, 0, ',', '.') }} kg</span>
-                                <a class="buy-link" href="{{ route('pembeli.produk.detail', $product->id_product) }}">Beli Sekarang</a>
+                                <a class="buy-link" href="{{ auth()->check() ? route('pembeli.produk.detail', $product->id_product) : route('login') }}">Beli Sekarang</a>
                             </div>
                         </div>
                     </article>
@@ -440,5 +597,32 @@
             </div>
         </div>
     </footer>
+    <script>
+        const statHoverMedia = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+        document.querySelectorAll('.stat-card').forEach((card) => {
+            card.addEventListener('pointerenter', () => {
+                if (statHoverMedia.matches && !card.classList.contains('is-dismissed')) {
+                    card.classList.add('is-expanded');
+                }
+            });
+
+            card.addEventListener('pointerleave', () => {
+                card.classList.remove('is-dismissed');
+                if (!card.open) card.classList.remove('is-expanded');
+            });
+
+            card.addEventListener('toggle', () => {
+                if (card.open) {
+                    card.classList.remove('is-dismissed');
+                    card.classList.add('is-expanded');
+                } else {
+                    const stillHovered = statHoverMedia.matches && card.matches(':hover');
+                    card.classList.toggle('is-dismissed', stillHovered);
+                    card.classList.remove('is-expanded');
+                }
+            });
+        });
+    </script>
 </body>
 </html>
