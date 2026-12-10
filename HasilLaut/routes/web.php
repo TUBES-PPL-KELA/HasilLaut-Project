@@ -196,9 +196,8 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 */
 
 Route::middleware(['auth', 'role:kurir'])->group(function () {
-    Route::get('/kurir/tugas-pengiriman', function () {
-        return view('kurir.tugas');
-    })->name('kurir.tugas');
+        Route::get('/kurir/tugas-pengiriman', [KurirDeliveryController::class, 'index'])
+        ->name('kurir.tugas');
 
     // Modul PBI-19: Detail Tujuan & Peta Navigasi Kurir
     Route::get('/kurir/tugas-pengiriman/{order}', [KurirDeliveryController::class, 'show'])

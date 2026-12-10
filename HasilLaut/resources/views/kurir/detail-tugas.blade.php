@@ -45,7 +45,7 @@
         <div class="lg:col-span-7 space-y-6">
 
             {{-- 1. Kartu Navigasi Peta Rute --}}
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm">
+             <div id="navigasi-peta" class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm scroll-mt-20">
                 <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <div class="flex items-center gap-2">
                         <i class="bi bi-map text-[#114b4f] text-lg"></i>
@@ -129,7 +129,7 @@
                     default     => $order->status_pesanan ?? 'Menunggu Kurir',
                 };
             @endphp
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4">
+           <div id="konfirmasi-serah-terima" class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4 scroll-mt-20">
                 <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2">
                         <i class="bi bi-clipboard-check text-[#114b4f] text-lg"></i>
@@ -362,5 +362,19 @@
             reader.readAsDataURL(file);
         }
     }
+</script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        if (window.location.hash) {
+            const target = document.querySelector(window.location.hash);
+            if (target) {
+                setTimeout(() => {
+                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    target.classList.add('ring-2', 'ring-[#114b4f]/40');
+                    setTimeout(() => target.classList.remove('ring-2', 'ring-[#114b4f]/40'), 2000);
+                }, 150);
+            }
+        }
+    });
 </script>
 @endpush
