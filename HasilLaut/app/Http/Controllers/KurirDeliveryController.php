@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\KurirDetail;
 use App\Models\Order;
 use App\Models\PembeliDetail;
+use App\Models\Shipment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -29,6 +30,59 @@ class KurirDeliveryController extends Controller
         return $kurirDetail;
     }
 
+        /**
+     * HAS-20: Halaman Utama Tugas Pengiriman Aktif Kurir.
+     */
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        $kurirDetail = KurirDetail::where('users_id_users', $user->id_users)->first();
+
+        if (!$kurirDetail) {
+            abort(403, 'Profil kurir tidak ditemukan untuk akun ini.');
+        }
+
+        $shipments = Shipment::with([
+            'order.user',
+            'order.pembeliDetail',
+            'order.payment',
+        ])
+            ->where('kurir_detail_id', $kurirDetail->id_kurir_detail)
+            ->latest('id_shipment')
+            ->get();
+
+        // Daftar pengiriman yang sedang berjalan (picked_up) & antrian masuk (assigned)
+        $activeDeliveries = $shipments->where('status', 'picked_up')->values();
+        $queuedDeliveries = $shipments->where('status', 'assigned')->values();
+
+        // 4 Kartu Statistik
+        $today = now()->toDateString();
+        $stats = [
+            'tugas_hari_ini' => $shipments->filter(function (Shipment $s) use ($today) {
+                $date = $s->assigned_at ?? $s->created_at;
+                return $date && $date->toDateString() === $today;
+            })->count(),
+            'sedang_dikirim' => $activeDeliveries->count(),
+            'tugas_selesai'  => $shipments->where('status', 'delivered')->count(),
+            'tagihan_cod_aktif' => $shipments
+                ->whereIn('status', ['assigned', 'picked_up'])
+                ->filter(function (Shipment $s) {
+                    $payment = optional($s->order)->payment;
+                    $isCod = strtoupper((string) optional($payment)->payment_method) === 'COD';
+                    $isUnpaid = strtolower((string) optional($payment)->status) !== 'paid';
+                    return $isCod && $isUnpaid;
+                })
+                ->sum(fn (Shipment $s) => (float) (optional($s->order)->total_amount ?? 0)),
+        ];
+
+        return view('kurir.tugas', compact(
+            'kurirDetail',
+            'activeDeliveries',
+            'queuedDeliveries',
+            'stats'
+        ));
+    }
+    
     /**
      * PBI-19 & PBI-20: Menampilkan Detail Tujuan, Peta Navigasi & Kontrol Pembaruan Status Kurir.
      */
@@ -200,6 +254,13 @@ class KurirDeliveryController extends Controller
                 ]);
             }
 
+            // Ganti return redirect() di akhir try pada updateStatus():
+            if ($request->input('redirect_to') === 'index') {
+                return redirect()
+                    ->route('kurir.tugas')
+                    ->with('success', $successMsg);
+            }
+
             return redirect()
                 ->route('kurir.tugas.show', $order->id_orders)
                 ->with('success', $successMsg);
@@ -222,6 +283,12 @@ class KurirDeliveryController extends Controller
                 'status'  => 'error',
                 'message' => $message,
             ], $code);
+        }
+
+        if ($request->input('redirect_to') === 'index') {
+            return redirect()
+                ->route('kurir.tugas')
+                ->with('error', $message);
         }
 
         return redirect()
