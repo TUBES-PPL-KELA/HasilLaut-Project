@@ -91,12 +91,30 @@ class AuthController extends Controller
         return redirect()->route('welcome');
     }
 
-    private function redirectByRole(string $role)
+   private function redirectByRole(string $role)
     {
-        return match ($role) {
-            'admin' => redirect()->intended(route('admin.dashboard')),
-            'kurir' => redirect()->intended(route('kurir.tugas')),
-            default => redirect()->intended(route('pembeli.katalog')),
+        $defaultUrl = match ($role) {
+            'admin' => route('admin.dashboard'),
+            'kurir' => route('kurir.tugas'),
+            default => route('pembeli.katalog'),
         };
+
+        $intendedUrl  = session('url.intended', '');
+        $intendedPath = parse_url($intendedUrl, PHP_URL_PATH) ?? '';
+
+        $isAllowedIntended = match ($role) {
+            'admin'   => str_starts_with($intendedPath, '/admin'),
+            'kurir'   => str_starts_with($intendedPath, '/kurir'),
+            default   => $intendedPath !== ''
+                         && ! str_starts_with($intendedPath, '/admin')
+                         && ! str_starts_with($intendedPath, '/kurir'),
+        };
+
+        if (! $isAllowedIntended) {
+            session()->forget('url.intended');
+            return redirect()->to($defaultUrl);
+        }
+
+        return redirect()->intended($defaultUrl);
     }
 }
