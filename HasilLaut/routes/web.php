@@ -130,6 +130,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 
     // Dashboard Utama Admin (PBI-08: Dasbor Analitik & Performa Hub)
     Route::get('/admin/dashboard', [AdminDashboardController::class, 'index'])->name('admin.dashboard');
+    Route::get('/admin/dashboard/export', [AdminDashboardController::class, 'export'])->name('admin.dashboard.export');
 
     // Modul PBI-01: Manajemen Produk & Stok Batch Gudang
     Route::get('/admin/product', [ProductController::class, 'index'])->name('admin.product.index');
