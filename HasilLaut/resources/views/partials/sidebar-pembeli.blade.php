@@ -1,12 +1,14 @@
 @php
     $user = Auth::user();
-    $userName = $user->name ?? 'Hilya Shafwa';
-    $userUsername = $user->username ?? 'pembeli';
-    $initials = collect(explode(' ', trim($userName)))
-        ->filter()
-        ->take(2)
-        ->map(fn($part) => mb_strtoupper(mb_substr($part, 0, 1)))
-        ->implode('');
+    $userName = $user?->name ?? 'Pengunjung Tamu';
+    $userUsername = $user?->username ?? null;
+    $initials = $user
+        ? collect(explode(' ', trim($userName)))
+            ->filter()
+            ->take(2)
+            ->map(fn($part) => mb_strtoupper(mb_substr($part, 0, 1)))
+            ->implode('')
+        : 'TM';
 
     $navCart = $user ? \App\Models\Cart::where('users_id_users', $user->id_users)->first() : null;
     $sidebarCartCount = $navCart ? (int) $navCart->cartItems()->sum('quantity') : 0;
@@ -49,9 +51,16 @@
 
                 <!-- Katalog Ikan -->
                 <a href="{{ route('pembeli.katalog') }}"
-                   class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-all {{ request()->routeIs('pembeli.katalog*') || request()->routeIs('pembeli.produk*') ? 'bg-[#013137] text-white font-bold shadow-sm' : 'text-slate-600 hover:bg-[#C1D9DE]/30 hover:text-[#013137] font-medium' }}">
-                    <i class="bi bi-shop text-base {{ request()->routeIs('pembeli.katalog*') || request()->routeIs('pembeli.produk*') ? 'text-[#C1D9DE]' : 'text-[#5C9396]' }}"></i>
+                   class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-all {{ request()->routeIs('pembeli.katalog*') || (request()->routeIs('pembeli.produk*') && !request()->routeIs('pembeli.produk.reviews*')) ? 'bg-[#013137] text-white font-bold shadow-sm' : 'text-slate-600 hover:bg-[#C1D9DE]/30 hover:text-[#013137] font-medium' }}">
+                    <i class="bi bi-shop text-base {{ request()->routeIs('pembeli.katalog*') || (request()->routeIs('pembeli.produk*') && !request()->routeIs('pembeli.produk.reviews*')) ? 'text-[#C1D9DE]' : 'text-[#5C9396]' }}"></i>
                     <span>Katalog Ikan</span>
+                </a>
+
+                <!-- Ulasan -->
+                <a href="{{ route('ulasan.index') }}"
+                   class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-all {{ request()->routeIs('pembeli.produk.reviews*') || request()->routeIs('ulasan.index') || request()->routeIs('pembeli.ulasan.index') ? 'bg-[#013137] text-white font-bold shadow-sm' : 'text-slate-600 hover:bg-[#C1D9DE]/30 hover:text-[#013137] font-medium' }}">
+                    <i class="bi bi-star text-base {{ request()->routeIs('pembeli.produk.reviews*') || request()->routeIs('ulasan.index') || request()->routeIs('pembeli.ulasan.index') ? 'text-[#C1D9DE]' : 'text-[#5C9396]' }}"></i>
+                    <span>Ulasan</span>
                 </a>
 
                 <!-- Keranjang / Pesanan Saya Sesuai Figma -->
@@ -89,24 +98,24 @@
             </a>
         </div>
 
-        <!-- Profil Pengguna (Hilya Shafwa / Auth User) Sesuai Mockup Figma -->
-        <a href="{{ route('pembeli.profile.edit') }}"
-           class="flex items-center gap-3 p-2.5 bg-white border border-[#C1D9DE]/80 rounded-2xl hover:border-[#215E68] transition group">
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#164E56] text-xs font-extrabold text-white shadow-sm">
-                {{ $initials ?: 'HS' }}
-            </div>
-            <div class="min-w-0 flex-1">
-                <p class="text-xs font-bold text-slate-800 truncate group-hover:text-[#215E68]">
-                    {{ $userName }}
-                </p>
-                <p class="text-[10px] text-slate-500 truncate">
-                    Pembeli B2C
-                </p>
-            </div>
-            <i class="bi bi-chevron-right text-xs text-slate-400 group-hover:translate-x-0.5 transition-transform"></i>
-        </a>
-
+        <!-- Profil Pengguna (Sesuai Akun Login / Tamu) -->
         @auth
+            <a href="{{ route('pembeli.profile.edit') }}"
+               class="flex items-center gap-3 p-2.5 bg-white border border-[#C1D9DE]/80 rounded-2xl hover:border-[#215E68] transition group">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#164E56] text-xs font-extrabold text-white shadow-sm">
+                    {{ $initials ?: 'PB' }}
+                </div>
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs font-bold text-slate-800 truncate group-hover:text-[#215E68]">
+                        {{ $userName }}
+                    </p>
+                    <p class="text-[10px] text-slate-500 truncate">
+                        &#64;{{ $userUsername }} &bull; {{ ucfirst($user->role ?? 'pembeli') }}
+                    </p>
+                </div>
+                <i class="bi bi-chevron-right text-xs text-slate-400 group-hover:translate-x-0.5 transition-transform"></i>
+            </a>
+
             <form action="{{ route('logout') }}" method="POST">
                 @csrf
                 <button type="submit"
@@ -116,6 +125,22 @@
                 </button>
             </form>
         @else
+            <a href="{{ route('login') }}"
+               class="flex items-center gap-3 p-2.5 bg-white border border-[#C1D9DE]/80 rounded-2xl hover:border-[#215E68] transition group">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-extrabold text-slate-600 shadow-sm">
+                    <i class="bi bi-person text-base"></i>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs font-bold text-slate-800 truncate group-hover:text-[#215E68]">
+                        Pengunjung Tamu
+                    </p>
+                    <p class="text-[10px] text-slate-500 truncate">
+                        Belum masuk akun
+                    </p>
+                </div>
+                <i class="bi bi-chevron-right text-xs text-slate-400 group-hover:translate-x-0.5 transition-transform"></i>
+            </a>
+
             <a href="{{ route('login') }}"
                class="w-full flex items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-[#164E56] py-2 text-xs font-bold transition cursor-pointer">
                 <i class="bi bi-box-arrow-in-right text-sm"></i>

@@ -116,34 +116,42 @@ class KatalogController extends Controller
             },
         ])->findOrFail($id);
 
-        // Ambil item Flash Sale aktif jika diminta via query atau tersedia untuk batch produk ini
-        $flashSaleItemId = $request->query('flash_sale_item_id');
-
-        $flashSaleQuery = FlashSaleItem::with(['discount', 'inventoryBatch'])
-            ->where('stock', '>', 0)
-            ->whereHas('inventoryBatch', function ($q) use ($id) {
-                $q->where('product_id_product', $id)
-                    ->where('stock', '>', 0);
-            });
-
-        if (!empty($flashSaleItemId)) {
-            $flashSaleItem = (clone $flashSaleQuery)
-                ->where('id_flash_sale_item', $flashSaleItemId)
+        // Cek apakah halaman dibuka dari kartu Flash Sale (?flash_sale_item_id=...)
+        $flashSaleItem = null;
+        if ($request->filled('flash_sale_item_id')) {
+            $flashSaleItem = FlashSaleItem::with(['inventoryBatch', 'discount'])
+                ->where('id_flash_sale_item', $request->query('flash_sale_item_id'))
+                ->where('stock', '>', 0)
+                ->whereHas('inventoryBatch', function ($q) use ($product) {
+                    $q->where('product_id_product', $product->id_product)
+                      ->where('stock', '>', 0);
+                })
                 ->first();
-        } else {
-            $flashSaleItem = $flashSaleQuery->first();
         }
 
-        // Hitung total stok fisik & stok reguler tersedia
-        $totalBatchStock = (float) $product->inventoryBatches->sum('stock');
-        $promoStock = $flashSaleItem ? (float) $flashSaleItem->stock : 0;
-        $availableStock = max(0, $totalBatchStock - $promoStock);
+        // Hitung stok tersedia dan tanggal masuk gudang (FIFO / Batch Flash Sale)
+        if ($flashSaleItem) {
+            $availableStock = (float) $flashSaleItem->stock;
+            $receivedDate = $flashSaleItem->inventoryBatch->received_date ?? null;
+        } else {
+            $activeFlashSaleStockByBatch = FlashSaleItem::whereIn(
+                'inventory_batches_id_inventory_batches',
+                $product->inventoryBatches->pluck('id_inventory_batches')
+            )->where('stock', '>', 0)->pluck('stock', 'inventory_batches_id_inventory_batches');
 
-        // Tanggal masuk gudang terlama (FIFO)
-        $oldestBatch = $product->inventoryBatches->first();
-        $receivedDate = $oldestBatch->received_date ?? null;
+            $availableStock = (float) $product->inventoryBatches->sum(function ($batch) use ($activeFlashSaleStockByBatch) {
+                $promoQty = (float) ($activeFlashSaleStockByBatch[$batch->id_inventory_batches] ?? 0);
+                return max(0, (float) $batch->stock - $promoQty);
+            });
 
-        // Tentukan harga akhir dan harga coret
+            $regularBatch = $product->inventoryBatches->first(function ($batch) use ($activeFlashSaleStockByBatch) {
+                $promoQty = (float) ($activeFlashSaleStockByBatch[$batch->id_inventory_batches] ?? 0);
+                return ((float) $batch->stock - $promoQty) > 0;
+            });
+            $receivedDate = $regularBatch ? $regularBatch->received_date : null;
+        }
+
+        // Tentukan harga akhir, harga coret, dan persentase diskon
         $finalPrice = (float) ($product->price ?? 0);
         $originalPrice = null;
         $discountPercent = 0;
@@ -167,7 +175,7 @@ class KatalogController extends Controller
             ? number_format((float) $reviews->avg('rating'), 1, '.', '')
             : '0.0';
 
-        // Ambil rekomendasi produk lainnya secara aman (tanpa bergantung pada tabel categories)
+        // Ambil rekomendasi produk lainnya (prioritaskan kategori yang sama)
         $relatedQuery = Product::with('inventoryBatches')
             ->where('id_product', '!=', $product->id_product);
 
