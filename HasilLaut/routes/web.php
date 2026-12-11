@@ -192,7 +192,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 |--------------------------------------------------------------------------
 | 5. AREA KURIR (WAJIB LOGIN & ROLE: KURIR)
 |--------------------------------------------------------------------------
-| Manajemen tugas pengiriman, detail tujuan, navigasi peta, dan notifikasi.
+| Manajemen tugas pengiriman, detail tujuan, navigasi peta, riwayat & notifikasi.
 */
 
 Route::middleware(['auth', 'role:kurir'])->group(function () {
@@ -207,6 +207,12 @@ Route::middleware(['auth', 'role:kurir'])->group(function () {
     Route::post('/kurir/tugas-pengiriman/{order}/status', [KurirDeliveryController::class, 'updateStatus'])
         ->whereNumber('order')
         ->name('kurir.tugas.update-status');
+
+    // Pemantauan Riwayat Penugasan Kurir (HAS-18)
+    Route::get('/kurir/riwayat-tugas', [KurirTaskController::class, 'history'])->name('kurir.riwayat');
+    Route::get('/kurir/riwayat-tugas/{shipmentId}', [KurirTaskController::class, 'historyDetail'])
+        ->whereNumber('shipmentId')
+        ->name('kurir.riwayat.detail');
 
     // API Tugas & Notifikasi Kurir
     Route::get('/api/tugas', [KurirTaskController::class, 'tasks'])->name('kurir.api.tasks');
