@@ -36,7 +36,7 @@ class CourierTaskNotification extends Notification
             'shipment_status' => optional($this->shipment)->status ?? 'cancelled',
             'title' => $this->title,
             'message' => $this->message,
-            'detail_url' => url("/kurir/tugas/{$this->order->id_orders}"),
+            'detail_url' => url("/kurir/tugas-pengiriman/{$this->order->id_orders}"),
         ];
     }
 }

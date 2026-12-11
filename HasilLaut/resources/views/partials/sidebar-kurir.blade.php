@@ -1,12 +1,26 @@
-<aside class="w-64 h-screen bg-white border-r border-slate-200 hidden lg:flex flex-col justify-between fixed top-0 left-0 z-30">
+{{-- Backdrop Mobile --}}
+<div id="kurirSidebarBackdrop"
+     onclick="toggleKurirSidebar(false)"
+     class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden"></div>
+
+<aside id="kurirSidebar"
+       class="w-64 h-screen bg-white border-r border-slate-200 flex flex-col justify-between fixed top-0 left-0 z-40 -translate-x-full lg:translate-x-0 transition-transform duration-200">
     <div>
-        {{-- Logo HasilLaut --}}
-        <a href="{{ route('kurir.tugas') }}" class="flex items-center justify-center h-20 border-b border-slate-100">
-            <img src="{{ asset('images/hasillaut-logo.png') }}"
-                 onerror="this.onerror=null; this.src='{{ asset('images/logo.png') }}';"
-                 alt="Logo HasilLaut"
-                 class="h-12 w-auto object-contain">
-        </a>
+        {{-- Logo HasilLaut + Tombol Tutup Mobile --}}
+        <div class="flex items-center justify-between px-4 h-20 border-b border-slate-100">
+            <a href="{{ route('kurir.tugas') }}" class="flex items-center justify-center flex-1">
+                <img src="{{ asset('images/hasillaut-logo.png') }}"
+                     onerror="this.onerror=null; this.src='{{ asset('images/logo.png') }}';"
+                     alt="Logo HasilLaut"
+                     class="h-12 w-auto object-contain">
+            </a>
+            <button type="button"
+                    onclick="toggleKurirSidebar(false)"
+                    aria-label="Tutup Menu"
+                    class="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100">
+                <i class="bi bi-x-lg text-base"></i>
+            </button>
+        </div>
 
         {{-- Menu Navigasi Kurir --}}
         <nav class="mt-6 px-4 space-y-2 text-sm">
@@ -49,3 +63,19 @@
         </div>
     </div>
 </aside>
+
+<script>
+    function toggleKurirSidebar(open) {
+        const sidebar = document.getElementById('kurirSidebar');
+        const backdrop = document.getElementById('kurirSidebarBackdrop');
+        if (!sidebar || !backdrop) return;
+
+        if (open) {
+            sidebar.classList.remove('-translate-x-full');
+            backdrop.classList.remove('hidden');
+        } else {
+            sidebar.classList.add('-translate-x-full');
+            backdrop.classList.add('hidden');
+        }
+    }
+</script>

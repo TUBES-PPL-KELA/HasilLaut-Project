@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\Review;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class Pbi17ReviewFeatureTest extends TestCase
@@ -124,6 +125,57 @@ class Pbi17ReviewFeatureTest extends TestCase
         $response->assertDontSee('id="btn-submit-review"', false);
     }
 
+    public function test_ac_03_tamu_dan_pembeli_dapat_melihat_rating_ulasan_nama_dan_tanggal(): void
+    {
+        $buyers = [
+            $this->createBuyer('Siti Uji Rating'),
+            $this->createBuyer('Budi Uji Rating'),
+            $this->createBuyer('Dewi Uji Rating'),
+        ];
+        $product = $this->createProduct('Ikan Kakap untuk AC-03');
+        $reviews = [
+            ['rating' => 5, 'comment' => 'Ikan segar dan kemasannya rapi.', 'date' => '2026-11-28 10:00:00'],
+            ['rating' => 4, 'comment' => 'Kualitas baik dan pengiriman cepat.', 'date' => '2026-11-27 10:00:00'],
+            ['rating' => 5, 'comment' => 'Cold chain terjaga sampai rumah.', 'date' => '2026-11-26 10:00:00'],
+        ];
+
+        foreach ($reviews as $index => $data) {
+            $order = $this->createOrderForProduct($buyers[$index], $product, 'Selesai');
+            $review = Review::create([
+                'product_id_product' => $product->id_product,
+                'orders_id_orders' => $order->id_orders,
+                'users_id_users' => $buyers[$index]->id_users,
+                'rating' => $data['rating'],
+                'comment' => $data['comment'],
+            ]);
+            $review->forceFill(['created_at' => Carbon::parse($data['date'])])->save();
+        }
+
+        $url = "/pembeli/produk/{$product->id_product}/ulasan";
+
+        // Pengunjung umum dapat membaca agregasi dan ulasan terverifikasi.
+        $guestResponse = $this->get($url);
+        $guestResponse->assertOk();
+        $guestResponse->assertSee('4.7');
+        $guestResponse->assertSee('3 ulasan terverifikasi');
+        $guestResponse->assertSee('Siti Uji Rating');
+        $guestResponse->assertSee('Budi Uji Rating');
+        $guestResponse->assertSee('Dewi Uji Rating');
+        $guestResponse->assertSee('28 November 2026');
+        $guestResponse->assertSee('27 November 2026');
+        $guestResponse->assertSee('26 November 2026');
+        $guestResponse->assertSee('Ikan segar dan kemasannya rapi.');
+        $guestResponse->assertSee('Verified Buyer');
+
+        // Pembeli yang login tetap dapat membaca ulasan publik.
+        $buyerResponse = $this->actingAs($this->createBuyer('Pembeli Pembaca'))
+            ->get($url);
+        $buyerResponse->assertOk();
+        $buyerResponse->assertSee('4.7');
+        $buyerResponse->assertSee('3 ulasan terverifikasi');
+        $buyerResponse->assertSee('Siti Uji Rating');
+    }
+
     public function test_sn_17_03_ulasan_tanpa_komentar_berhasil_disimpan_dengan_fallback_rapi(): void
     {
         $user = $this->createBuyer();
@@ -173,8 +225,37 @@ class Pbi17ReviewFeatureTest extends TestCase
             ]);
 
         $outOfRange->assertSessionHasErrors(['rating']);
-        $this->assertDatabaseCount('reviews', Review::count());
+
+        $zeroRating = $this->actingAs($user)
+            ->post("/pembeli/produk/{$product->id_product}/ulasan", [
+                'order_id' => $order->id_orders,
+                'rating' => 0,
+                'comment' => 'Nilai terlalu rendah',
+            ]);
+
+        $zeroRating->assertSessionHasErrors(['rating']);
         $this->assertDatabaseMissing('reviews', ['orders_id_orders' => $order->id_orders]);
+    }
+
+    public function test_pengguna_tidak_dapat_mengulas_pesanan_pembeli_lain(): void
+    {
+        $orderOwner = $this->createBuyer('Pemilik Pesanan');
+        $attacker = $this->createBuyer('Pembeli Lain');
+        $product = $this->createProduct('Produk untuk uji otorisasi');
+        $order = $this->createOrderForProduct($orderOwner, $product, 'Delivered');
+
+        $response = $this->actingAs($attacker)
+            ->post("/pembeli/produk/{$product->id_product}/ulasan", [
+                'order_id' => $order->id_orders,
+                'rating' => 5,
+                'comment' => 'Mencoba memakai pesanan orang lain.',
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseMissing('reviews', [
+            'orders_id_orders' => $order->id_orders,
+            'users_id_users' => $attacker->id_users,
+        ]);
     }
 
     public function test_se_17_02_pencegahan_ulasan_ganda_pada_pesanan_yang_sama(): void

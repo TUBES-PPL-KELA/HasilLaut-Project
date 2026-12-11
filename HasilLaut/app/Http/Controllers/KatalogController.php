@@ -167,7 +167,7 @@ class KatalogController extends Controller
             ? number_format((float) $reviews->avg('rating'), 1, '.', '')
             : '0.0';
 
-        // Ambil rekomendasi produk lainnya secara aman (tanpa bergantung pada tabel categories)
+        // Ambil rekomendasi produk lainnya (prioritaskan kategori yang sama)
         $relatedQuery = Product::with('inventoryBatches')
             ->where('id_product', '!=', $product->id_product);
 

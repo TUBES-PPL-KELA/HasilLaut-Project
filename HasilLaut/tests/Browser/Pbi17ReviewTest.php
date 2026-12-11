@@ -162,11 +162,10 @@ class Pbi17ReviewTest extends DuskTestCase
             'comment' => $payload,
         ]);
 
-        $this->browse(function (Browser $browser) use ($product) {
+        $this->browse(function (Browser $browser) use ($product, $payload) {
             $browser->visit('/pembeli/produk/' . $product->id_product . '/ulasan')
                 ->assertMissing('script')
-                ->assertSee('&lt;script&gt;alert(&quot;XSS-TEST&quot;)&lt;/script&gt;')
-                ->assertSee('Ikan mantap');
+                ->assertSeeIn('[data-testid="review-card"]', $payload);
         });
     }
 

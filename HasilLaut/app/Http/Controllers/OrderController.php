@@ -9,21 +9,21 @@ use App\Notifications\CourierTaskNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
 {
     /**
-     * Menampilkan halaman Manajemen Pesanan Masuk & Operasional Hub.
+     * PBI-06: Menampilkan antrean pesanan siap dikirim & penugasan kurir internal.
      */
     public function index(Request $request)
     {
-        $activeTab = $request->query('tab', 'all');
-        $allowedTabs = ['all', 'preparing', 'shipping', 'completed'];
+        $activeTab = $request->query('tab', 'ready');
+        $allowedTabs = ['ready', 'assigned', 'completed', 'all'];
         if (!in_array($activeTab, $allowedTabs, true)) {
-            $activeTab = 'all';
+            $activeTab = 'ready';
         }
 
+        // Hanya ambil pesanan yang sudah selesai dikemas di PBI-05 atau sedang/sudah dikirim
         $ordersQuery = Order::with([
             'user',
             'pembeliDetail',
@@ -31,63 +31,61 @@ class OrderController extends Controller
             'shipment.kurirDetail.user',
             'orderItems.product',
         ])
-        ->whereHas('payment', function ($q) {
-            // Hanya tampilkan pesanan digital yang sudah Lunas, ATAU metode COD
-            $q->whereIn('status', ['paid', 'settlement', 'capture', 'lunas'])
-              ->orWhere('payment_method', 'COD');
-        })
-        ->latest('id_orders');
+            ->whereIn('status_pesanan', ['Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai'])
+            ->latest('id_orders');
 
-        $allOrdersForCount = (clone $ordersQuery)->get();
+        $allOrders = $ordersQuery->get();
 
+        // Hitung jumlah pesanan per tab
         $counts = [
-            'all' => $allOrdersForCount->count(),
-            'preparing' => $allOrdersForCount->filter(function ($order) {
-                $status = optional($order->shipment)->status;
-                return is_null($status) || ($status === 'assigned' && is_null(optional($order->shipment)->assigned_at));
-            })->count(),
-            'shipping' => $allOrdersForCount->filter(function ($order) {
-                $status = optional($order->shipment)->status;
-                return $status === 'picked_up' || ($status === 'assigned' && !is_null(optional($order->shipment)->assigned_at));
-            })->count(),
-            'completed' => $allOrdersForCount->filter(function ($order) {
-                return optional($order->shipment)->status === 'delivered';
-            })->count(),
+            'ready' => $allOrders->filter(fn ($o) =>
+                $o->status_pesanan === 'Produk Disiapkan' && empty(optional($o->shipment)->kurir_detail_id)
+            )->count(),
+            'assigned' => $allOrders->filter(fn ($o) =>
+                in_array($o->status_pesanan, ['Menunggu Kurir', 'Sedang Dikirim'], true)
+                || (optional($o->shipment)->status === 'picked_up')
+                || (optional($o->shipment)->status === 'assigned' && !empty(optional($o->shipment)->kurir_detail_id))
+            )->count(),
+            'completed' => $allOrders->filter(fn ($o) =>
+                $o->status_pesanan === 'Selesai' || optional($o->shipment)->status === 'delivered'
+            )->count(),
+            'all' => $allOrders->count(),
         ];
 
         $orders = match ($activeTab) {
-            'preparing' => $allOrdersForCount->filter(function ($order) {
-                $status = optional($order->shipment)->status;
-                return is_null($status) || ($status === 'assigned' && is_null(optional($order->shipment)->assigned_at));
-            })->values(),
-            'shipping' => $allOrdersForCount->filter(function ($order) {
-                $status = optional($order->shipment)->status;
-                return $status === 'picked_up' || ($status === 'assigned' && !is_null(optional($order->shipment)->assigned_at));
-            })->values(),
-            'completed' => $allOrdersForCount->filter(function ($order) {
-                return optional($order->shipment)->status === 'delivered';
-            })->values(),
-            default => $allOrdersForCount->values(),
+            'ready' => $allOrders->filter(fn ($o) =>
+                $o->status_pesanan === 'Produk Disiapkan' && empty(optional($o->shipment)->kurir_detail_id)
+            )->values(),
+            'assigned' => $allOrders->filter(fn ($o) =>
+                in_array($o->status_pesanan, ['Menunggu Kurir', 'Sedang Dikirim'], true)
+                || (optional($o->shipment)->status === 'picked_up')
+                || (optional($o->shipment)->status === 'assigned' && !empty(optional($o->shipment)->kurir_detail_id))
+            )->values(),
+            'completed' => $allOrders->filter(fn ($o) =>
+                $o->status_pesanan === 'Selesai' || optional($o->shipment)->status === 'delivered'
+            )->values(),
+            default => $allOrders->values(),
         };
 
+        // Tentukan pesanan yang sedang dipilih di panel bawah
         $selectedOrderId = $request->query('selected');
         $selectedOrder = null;
 
         if ($selectedOrderId) {
-            $selectedOrder = $allOrdersForCount->firstWhere('id_orders', (int) $selectedOrderId);
+            $selectedOrder = $allOrders->firstWhere('id_orders', (int) $selectedOrderId);
             if (!$selectedOrder) {
                 session()->flash(
                     'error_popup',
-                    "Pesanan dengan ID #{$selectedOrderId} tidak ditemukan. Menampilkan pesanan aktif default."
+                    "Pesanan #{$selectedOrderId} tidak ditemukan atau belum berstatus Produk Disiapkan."
                 );
             }
         }
 
         if (!$selectedOrder) {
-            $selectedOrder = $orders->first() ?? $allOrdersForCount->first();
+            $selectedOrder = $orders->first() ?? $allOrders->first();
         }
 
-        // Ambil hanya kurir yang sedang available (Ready)
+        // Ambil hanya kurir yang berstatus available (Ready)
         $availableCouriers = KurirDetail::with('user')
             ->available()
             ->orderBy('id_kurir_detail')
@@ -96,7 +94,7 @@ class OrderController extends Controller
         $availableCourierCount = $availableCouriers->count();
         $couriers = $availableCouriers;
 
-        // Jika pesanan yang sedang dipilih sudah punya kurir (status busy), tetap tampilkan kurir itu di dropdown
+        // Jika pesanan terpilih sudah punya kurir, tetap tampilkan kurir tsb di dropdown
         $assignedCourier = optional(optional($selectedOrder)->shipment)->kurirDetail;
         if ($assignedCourier && !$couriers->contains('id_kurir_detail', $assignedCourier->id_kurir_detail)) {
             $assignedCourier->load('user');
@@ -114,158 +112,116 @@ class OrderController extends Controller
     }
 
     /**
-     * Memperbarui status operasional / shipment, menetapkan kurir internal,
-     * dan mengirim notifikasi otomatis ke kurir terkait.
+     * PBI-06: Menugaskan atau mengganti kurir internal pada pesanan yang sudah siap dikirim.
      */
     public function updateOperational(Request $request, $id)
     {
         if (!is_numeric($id) || (int) $id <= 0) {
             return redirect()
                 ->route('admin.orders.index')
-                ->with('error_popup', 'ID pesanan tidak valid. Silakan pilih pesanan dari daftar terlebih dahulu.');
-        }
-
-        $order = Order::with(['shipment', 'payment'])->find($id);
-        if (!$order) {
-            return redirect()
-                ->route('admin.orders.index')
-                ->with('error_popup', "Data pesanan dengan ID #{$id} tidak ditemukan di sistem.");
+                ->with('error_popup', 'ID pesanan tidak valid.');
         }
 
         $validator = Validator::make(
             $request->all(),
             [
-                'operational_stage' => [
-                    'required',
-                    Rule::in(['ready_for_pickup', 'assigned', 'picked_up', 'delivered']),
-                ],
-                'kurir_detail_id' => [
-                    'nullable',
-                    'integer',
-                    'exists:kurir_detail,id_kurir_detail',
-                ],
+                'kurir_detail_id' => ['required', 'integer', 'exists:kurir_detail,id_kurir_detail'],
             ],
             [
-                'operational_stage.required' => 'Status operasional internal hub wajib dipilih sebelum menyimpan.',
-                'operational_stage.in' => 'Pilihan status operasional tidak valid. Silakan pilih status yang tersedia.',
-                'kurir_detail_id.integer' => 'Format data kurir tidak valid.',
-                'kurir_detail_id.exists' => 'Kurir internal yang dipilih tidak ditemukan dalam data sistem.',
+                'kurir_detail_id.required' => 'Silakan pilih kurir internal yang tersedia terlebih dahulu.',
+                'kurir_detail_id.integer'  => 'Format data kurir tidak valid.',
+                'kurir_detail_id.exists'   => 'Kurir internal yang dipilih tidak ditemukan.',
             ]
         );
 
-        // Skenario alternatif: jika status diserahkan/dikirim/selesai, kurir wajib dipilih
-        $validator->after(function ($validator) use ($request) {
-            $stage = $request->input('operational_stage');
-            $courierId = $request->input('kurir_detail_id');
-
-            if (in_array($stage, ['assigned', 'picked_up', 'delivered'], true) && empty($courierId)) {
-                $validator->errors()->add(
-                    'kurir_detail_id',
-                    'Silakan pilih kurir internal terlebih dahulu sebelum menyerahkan atau memperbarui status pengiriman pesanan.'
-                );
-            }
-        });
-
         if ($validator->fails()) {
-            $firstMessage = $validator->errors()->first()
-                ?: 'Input yang Anda masukkan belum valid. Periksa kembali form sebelum menyimpan.';
-
             return back()
                 ->withErrors($validator)
                 ->withInput()
-                ->with('error_popup', $firstMessage);
+                ->with('error_popup', $validator->errors()->first());
         }
 
-        $validated = $validator->validated();
-        $stage = $validated['operational_stage'];
-        $courierId = $validated['kurir_detail_id'] ?? null;
-
-        $currentCourierId = optional($order->shipment)->kurir_detail_id;
-
-        // 1. Cek pembayaran: pesanan non-COD wajib sudah Lunas
-        $isCod = strtoupper((string) optional($order->payment)->payment_method) === 'COD';
-        $isPaid = in_array(strtolower((string) optional($order->payment)->status), ['paid', 'settlement', 'capture', 'lunas'], true);
-        if (!$isCod && !$isPaid) {
-            return back()
-                ->withInput()
-                ->with('error_popup', 'Pesanan pembayaran digital belum lunas dan tidak dapat ditugaskan ke kurir.');
-        }
-
-        // 2. Cek ketersediaan kurir (tolak jika offline atau sedang busy di pesanan lain)
-        $courier = null;
-        if ($courierId) {
-            $courier = KurirDetail::with('user')->find($courierId);
-            if (!$courier) {
-                return back()
-                    ->withInput()
-                    ->with('error_popup', 'Data kurir tidak ditemukan. Silakan muat ulang halaman dan pilih kurir lain.');
-            }
-
-            $courierName = optional($courier->user)->name ?? "Kurir #{$courier->id_kurir_detail}";
-
-            if ($courier->status === 'offline') {
-                return back()
-                    ->withInput()
-                    ->with('error_popup', "{$courierName} sedang berstatus Offline dan tidak dapat ditugaskan saat ini.");
-            }
-
-            if ($courier->status === 'busy' && (int) $courier->id_kurir_detail !== (int) $currentCourierId) {
-                return back()
-                    ->withInput()
-                    ->with('error_popup', "{$courierName} sedang mengantar pesanan lain (Busy). Silakan pilih kurir yang tersedia.");
-            }
-        }
+        $courierId = (int) $validator->validated()['kurir_detail_id'];
 
         try {
             DB::beginTransaction();
 
-            $now = now();
-            $shipment = $order->shipment ?? new Shipment([
-                'orders_id_orders' => $order->id_orders,
-            ]);
+            // Kunci baris pesanan agar tidak terjadi penugasan ganda bersamaan
+            $order = Order::with(['shipment', 'payment'])
+                ->where('id_orders', (int) $id)
+                ->lockForUpdate()
+                ->first();
 
-            $previousCourierId = $shipment->kurir_detail_id;
-            $shipment->orders_id_orders = $order->id_orders;
-
-            // 3. Simpan status shipment, kurir_detail_id, dan sinkronkan status_pesanan
-            if ($stage === 'ready_for_pickup') {
-                $shipment->status = 'assigned';
-                $shipment->assigned_at = null;
-                $shipment->kurir_detail_id = null;
-                $order->status_pesanan = 'Produk Disiapkan';
-            } elseif ($stage === 'assigned') {
-                $shipment->status = 'assigned';
-                $shipment->assigned_at = $shipment->assigned_at ?? $now;
-                $shipment->kurir_detail_id = $courier->id_kurir_detail;
-                $order->status_pesanan = 'Menunggu Kurir';
-            } elseif ($stage === 'picked_up') {
-                $shipment->status = 'picked_up';
-                $shipment->assigned_at = $shipment->assigned_at ?? $now;
-                $shipment->picked_up_at = $shipment->picked_up_at ?? $now;
-                $shipment->kurir_detail_id = $courier->id_kurir_detail;
-                $order->status_pesanan = 'Dalam Pengiriman';
-            } elseif ($stage === 'delivered') {
-                $shipment->status = 'delivered';
-                $shipment->assigned_at = $shipment->assigned_at ?? $now;
-                $shipment->picked_up_at = $shipment->picked_up_at ?? $now;
-                $shipment->delivered_at = $shipment->delivered_at ?? $now;
-                $shipment->kurir_detail_id = $courier->id_kurir_detail;
-                $order->status_pesanan = 'Selesai';
-
-                // Jika COD dan sudah diterima, pembayaran otomatis jadi paid
-                if ($isCod && $order->payment) {
-                    $order->payment->status = 'paid';
-                    $order->payment->save();
-                }
+            if (!$order) {
+                DB::rollBack();
+                return redirect()
+                    ->route('admin.orders.index')
+                    ->with('error_popup', "Data pesanan #{$id} tidak ditemukan.");
             }
 
+            // 1. Cek pembayaran (non-COD wajib lunas)
+            $isCod = strtoupper((string) optional($order->payment)->payment_method) === 'COD';
+            $isPaid = in_array(strtolower((string) optional($order->payment)->status), ['paid', 'settlement', 'capture', 'lunas'], true);
+            if (!$isCod && !$isPaid) {
+                DB::rollBack();
+                return back()->with('error_popup', 'Pesanan digital belum lunas dan tidak dapat ditugaskan ke kurir.');
+            }
+
+            // 2. Validasi prasyarat PBI-05: pesanan WAJIB sudah selesai dikemas ("Produk Disiapkan" / "Menunggu Kurir")
+            if (in_array($order->status_pesanan, ['Menunggu Pembayaran', 'Pending', 'Dibayar'], true) || empty($order->status_pesanan)) {
+                DB::rollBack();
+                return back()->with('error_popup', 'Pesanan belum selesai dikemas (PBI-05). Selesaikan SOP pengemasan di menu Pesanan Masuk terlebih dahulu.');
+            }
+
+            // 3. Tolak jika pesanan sudah diambil kurir atau sudah selesai (ranah PBI-20)
+            $currentShipmentStatus = optional($order->shipment)->status;
+            if (in_array($order->status_pesanan, ['Sedang Dikirim', 'Selesai'], true)
+                || in_array($currentShipmentStatus, ['picked_up', 'delivered'], true)) {
+                DB::rollBack();
+                return back()->with('error_popup', 'Pesanan sedang dikirim atau sudah selesai sehingga penugasan kurir tidak dapat diubah.');
+            }
+
+            // 4. Kunci & cek ketersediaan kurir (cegah race condition / penugasan ganda)
+            $courier = KurirDetail::with('user')
+                ->where('id_kurir_detail', $courierId)
+                ->lockForUpdate()
+                ->first();
+
+            $currentCourierId = optional($order->shipment)->kurir_detail_id;
+            $courierName = optional($courier->user)->name ?? "Kurir #{$courier->id_kurir_detail}";
+
+            if ($courier->status === 'offline') {
+                DB::rollBack();
+                return back()->with('error_popup', "{$courierName} sedang Offline dan tidak dapat ditugaskan.");
+            }
+
+            $hasOtherActiveShipment = Shipment::where('kurir_detail_id', $courier->id_kurir_detail)
+                ->whereIn('status', ['assigned', 'picked_up'])
+                ->where('orders_id_orders', '!=', $order->id_orders)
+                ->exists();
+
+            if (($courier->status === 'busy' && (int) $courier->id_kurir_detail !== (int) $currentCourierId) || $hasOtherActiveShipment) {
+                DB::rollBack();
+                return back()->with('error_popup', "{$courierName} sedang bertugas mengantar pesanan lain (Busy). Pilih kurir lain yang tersedia.");
+            }
+
+            // 5. Simpan penugasan ke tabel shipment & update status_pesanan
+            $shipment = $order->shipment ?? new Shipment(['orders_id_orders' => $order->id_orders]);
+            $previousCourierId = $shipment->kurir_detail_id;
+
+            $shipment->orders_id_orders = $order->id_orders;
+            $shipment->kurir_detail_id = $courier->id_kurir_detail;
+            $shipment->status = 'assigned';
+            $shipment->assigned_at = now();
             $shipment->save();
+
+            $order->status_pesanan = 'Menunggu Kurir';
             $order->save();
 
             $orderNumber = $order->order_number ?: "#{$order->id_orders}";
 
-            // 4. Jika kurir sebelumnya diganti/dilepas, bebaskan jadi available & kirim notifikasi pembatalan
-            if ($previousCourierId && (int) $previousCourierId !== (int) $shipment->kurir_detail_id) {
+            // 6. Jika mengganti kurir: bebaskan kurir lama & kirim notifikasi pembatalan (PBI-18)
+            if ($previousCourierId && (int) $previousCourierId !== (int) $courier->id_kurir_detail) {
                 $previousCourier = KurirDetail::with('user')->find($previousCourierId);
                 if ($previousCourier) {
                     if ($previousCourier->status !== 'offline') {
@@ -278,88 +234,84 @@ class OrderController extends Controller
                             order: $order,
                             shipment: $shipment,
                             actionType: 'cancelled',
-                            title: "Penugasan Dibatalkan ({$orderNumber})",
-                            message: "Penugasan pengiriman untuk pesanan {$orderNumber} telah dibatalkan atau dialihkan oleh Admin Hub."
+                            title: "Penugasan Dialihkan ({$orderNumber})",
+                            message: "Penugasan pengiriman untuk pesanan {$orderNumber} dialihkan oleh Admin Hub."
                         ));
                     }
                 }
             }
 
-            // 5. Kunci kurir baru jadi busy (atau available saat delivered) & kirim notifikasi
-            if ($courier) {
-                if ($stage === 'delivered') {
-                    $courier->status = 'available';
-                } elseif (in_array($stage, ['assigned', 'picked_up'], true)) {
-                    $courier->status = 'busy';
-                }
-                $courier->save();
+            // 7. Kunci kurir terpilih menjadi busy & kirim notifikasi tugas baru (PBI-18)
+            $courier->status = 'busy';
+            $courier->save();
 
-                if ($courier->user) {
-                    $isNewAssignment = (int) $previousCourierId !== (int) $courier->id_kurir_detail;
-                    $actionType = $isNewAssignment ? 'assigned' : 'updated';
-                    $title = $isNewAssignment
+            if ($courier->user) {
+                $isNewAssignment = (int) $previousCourierId !== (int) $courier->id_kurir_detail;
+                $courier->user->notify(new CourierTaskNotification(
+                    order: $order,
+                    shipment: $shipment,
+                    actionType: $isNewAssignment ? 'assigned' : 'updated',
+                    title: $isNewAssignment
                         ? "Tugas Pengiriman Baru ({$orderNumber})"
-                        : "Pembaruan Tugas Pengiriman ({$orderNumber})";
-                    $message = $isNewAssignment
-                        ? "Anda ditugaskan mengantar pesanan {$orderNumber}. Ketuk untuk melihat rincian tugas."
-                        : "Status tugas pengiriman pesanan {$orderNumber} diperbarui menjadi {$shipment->status}.";
-
-                    $courier->user->notify(new CourierTaskNotification(
-                        order: $order,
-                        shipment: $shipment,
-                        actionType: $actionType,
-                        title: $title,
-                        message: $message
-                    ));
-                }
+                        : "Pembaruan Tugas Pengiriman ({$orderNumber})",
+                    message: $isNewAssignment
+                        ? "Anda ditugaskan mengantar pesanan {$orderNumber}. Ketuk untuk melihat detail tujuan."
+                        : "Penugasan untuk pesanan {$orderNumber} telah diperbarui oleh Admin Hub."
+                ));
             }
 
             DB::commit();
 
-            $courierLabel = $courier
-                ? (optional($courier->user)->name ?? "Kurir #{$courier->id_kurir_detail}")
-                : 'belum ditetapkan';
-
             return redirect()
                 ->route('admin.orders.index', [
-                    'tab' => $request->input('tab', 'all'),
+                    'tab' => $request->input('tab', 'assigned'),
                     'selected' => $order->id_orders,
                 ])
-                ->with('success_popup', "Operasional pesanan {$orderNumber} berhasil diperbarui (Kurir: {$courierLabel}).");
+                ->with('success_popup', "Kurir {$courierName} berhasil ditugaskan untuk pesanan {$orderNumber}.");
         } catch (\Throwable $e) {
             DB::rollBack();
 
             return back()
                 ->withInput()
-                ->with('error_popup', 'Terjadi kendala saat menyimpan perubahan operasional pesanan. Silakan coba beberapa saat lagi.');
+                ->with('error_popup', 'Terjadi kendala saat menyimpan penugasan kurir. Silakan coba lagi.');
         }
     }
 
     /**
-     * Membatalkan penugasan kurir pada pesanan dan mengirim notifikasi pembatalan ke kurir.
+     * PBI-06: Membatalkan penugasan kurir (hanya sebelum paket diambil kurir) & kembalikan ke antrean siap kirim.
      */
     public function cancelAssignment($id)
     {
         if (!is_numeric($id) || (int) $id <= 0) {
-            return redirect()
-                ->route('admin.orders.index')
-                ->with('error_popup', 'ID pesanan tidak valid.');
+            return redirect()->route('admin.orders.index')->with('error_popup', 'ID pesanan tidak valid.');
         }
 
-        $order = Order::with('shipment')->find($id);
-        if (!$order || !$order->shipment || !$order->shipment->kurir_detail_id) {
-            return back()->with('error_popup', 'Tidak ada penugasan kurir aktif yang dapat dibatalkan pada pesanan ini.');
-        }
-
-        DB::beginTransaction();
         try {
-            $shipment = $order->shipment;
-            $courier = KurirDetail::with('user')->find($shipment->kurir_detail_id);
+            DB::beginTransaction();
 
+            $order = Order::with('shipment')->where('id_orders', (int) $id)->lockForUpdate()->first();
+            if (!$order || !$order->shipment || !$order->shipment->kurir_detail_id) {
+                DB::rollBack();
+                return back()->with('error_popup', 'Tidak ada penugasan kurir aktif yang dapat dibatalkan.');
+            }
+
+            if (in_array($order->shipment->status, ['picked_up', 'delivered'], true)
+                || in_array($order->status_pesanan, ['Sedang Dikirim', 'Selesai'], true)) {
+                DB::rollBack();
+                return back()->with('error_popup', 'Penugasan tidak dapat dibatalkan karena pesanan sudah diambil kurir atau sudah selesai.');
+            }
+
+            $shipment = $order->shipment;
+            $courier = KurirDetail::with('user')->where('id_kurir_detail', $shipment->kurir_detail_id)->lockForUpdate()->first();
+
+            // Lepaskan kurir dari shipment & kembalikan order ke "Produk Disiapkan"
             $shipment->kurir_detail_id = null;
             $shipment->status = 'assigned';
             $shipment->assigned_at = null;
             $shipment->save();
+
+            $order->status_pesanan = 'Produk Disiapkan';
+            $order->save();
 
             if ($courier) {
                 if ($courier->status !== 'offline') {
@@ -382,11 +334,10 @@ class OrderController extends Controller
             DB::commit();
 
             return redirect()
-                ->route('admin.orders.index', ['selected' => $order->id_orders])
-                ->with('success_popup', 'Penugasan kurir berhasil dibatalkan dan notifikasi telah dikirim ke kurir.');
+                ->route('admin.orders.index', ['tab' => 'ready', 'selected' => $order->id_orders])
+                ->with('success_popup', 'Penugasan kurir berhasil dibatalkan. Pesanan kembali ke antrean Siap Ditugaskan.');
         } catch (\Throwable $e) {
             DB::rollBack();
-
             return back()->with('error_popup', 'Gagal membatalkan penugasan kurir. Silakan coba lagi.');
         }
     }

@@ -27,10 +27,21 @@ return new class extends Migration
     public function down(): void
     {
         if (Schema::hasColumn('product', 'categories_id_categories')) {
-            Schema::table('product', function (Blueprint $table) {
-                $table->dropForeign(['categories_id_categories']);
-                $table->dropColumn('categories_id_categories');
-            });
+            $categoryForeignKey = collect(Schema::getForeignKeys('product'))
+                ->first(fn (array $foreignKey) => in_array(
+                    'categories_id_categories',
+                    $foreignKey['columns'] ?? [],
+                    true
+                ));
+
+            // Some earlier product-table schemas already had this column without
+            // a foreign key, so only remove it when this migration added the FK.
+            if ($categoryForeignKey !== null) {
+                Schema::table('product', function (Blueprint $table) use ($categoryForeignKey) {
+                    $table->dropForeign($categoryForeignKey['name']);
+                    $table->dropColumn('categories_id_categories');
+                });
+            }
         }
 
         if (Schema::hasColumn('product', 'id_product') && ! Schema::hasColumn('product', 'id')) {
