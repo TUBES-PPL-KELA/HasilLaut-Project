@@ -18,6 +18,8 @@ use App\Http\Controllers\KurirTaskController;
 use App\Http\Controllers\BuyerOrderTrackingController;
 use App\Http\Controllers\KurirDeliveryController;
 use App\Http\Controllers\CategoryController;
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ReviewController;
 
 // Route Modul PBI-01: Manajemen Produk & Stok Gudang
 Route::get('/admin/product', [ProductController::class, 'index'])->name('admin.product.index');
@@ -41,6 +43,10 @@ Route::put('/keranjang/update/{id}', [CartController::class, 'update'])->name('c
 Route::delete('/keranjang/hapus/{id}', [CartController::class, 'destroy'])->name('cart.destroy');
 Route::get('/', WelcomeController::class)->name('welcome');
 
+// Rute Langsung Akses Modul Ulasan & Penilaian (PBI-17 / FR-19)
+Route::get('/ulasan', [ReviewController::class, 'landingReview'])->name('ulasan.index');
+Route::get('/pembeli/ulasan', [ReviewController::class, 'landingReview'])->name('pembeli.ulasan.index');
+
 // Pastikan dibungkus middleware auth jika memerlukan login pembeli
 Route::prefix('pembeli')->name('pembeli.')->group(function () {
     Route::get('/katalog', [KatalogController::class, 'index'])->name('katalog');
@@ -49,7 +55,22 @@ Route::prefix('pembeli')->name('pembeli.')->group(function () {
     Route::get('/profile/edit', [PembeliProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profile/update', [PembeliProfileController::class, 'update'])->name('profile.update');
     Route::get('/produk/{id}', [KatalogController::class, 'show'])->name('produk.detail');
+
+    // Route Modul PBI-17: Penilaian & Ulasan Produk (FR-19)
+    Route::get('/produk/{id}/ulasan', [ReviewController::class, 'index'])->name('produk.reviews');
+    Route::post('/produk/{id}/ulasan', [ReviewController::class, 'store'])->name('produk.reviews.store');
 });
+
+// Autentikasi (Login, Register, Logout)
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [AuthController::class, 'login'])->name('login.process');
+    Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
+    Route::post('/register', [AuthController::class, 'register'])->name('register.process');
+});
+Route::post('/logout', [AuthController::class, 'logout'])
+    ->middleware('auth')
+    ->name('logout');
 
 // Route Modul PBI-02: Penyesuaian Stok Defect / Rusak
 Route::prefix('admin/stok')->group(function () {

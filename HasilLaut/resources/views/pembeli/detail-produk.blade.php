@@ -3,7 +3,30 @@
 @section('title', $product->name . ' - HasilLaut')
 
 @section('content')
-<div class="space-y-8 pb-12">
+<div class="space-y-6 pb-12">
+
+    {{-- Bar Navigasi Kembali ke Katalog & Breadcrumb --}}
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200/80 px-4 py-3 shadow-sm">
+        <div class="flex items-center gap-3 min-w-0">
+            <a href="{{ route('pembeli.katalog') }}"
+               class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-[#013137] hover:text-white hover:border-[#013137] px-3.5 py-1.5 text-xs font-bold text-slate-700 transition shrink-0">
+                <i class="bi bi-arrow-left"></i>
+                <span>Kembali ke Katalog</span>
+            </a>
+
+            <nav class="hidden sm:flex items-center gap-2 text-xs text-slate-400 truncate" aria-label="Breadcrumb">
+                <a href="{{ route('pembeli.katalog') }}" class="hover:text-slate-600 transition">Katalog Ikan</a>
+                <span>/</span>
+                <span class="text-slate-700 font-semibold truncate">{{ $product->name }}</span>
+            </nav>
+        </div>
+
+        <a href="{{ route('pembeli.produk.reviews', $product->id_product) }}"
+           class="inline-flex items-center gap-1.5 text-xs font-bold text-[#013137] hover:underline shrink-0">
+            <i class="bi bi-star-fill text-amber-400"></i>
+            <span>Ulasan &amp; Penilaian ({{ $product->total_reviews ?? 0 }})</span>
+        </a>
+    </div>
 
     {{-- Notifikasi Sukses / Error dari Cart --}}
     @if(session('success'))

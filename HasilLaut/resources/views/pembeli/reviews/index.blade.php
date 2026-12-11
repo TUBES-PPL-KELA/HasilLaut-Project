@@ -4,38 +4,20 @@
 
 @section('content')
 <style>
-    /* Menjamin tata letak 2 kolom desktop tidak pernah terkompresi / gepeng */
+    /* Tata letak full-width agar kartu penilaian, form ulasan, dan daftar ulasan memanjang rapi */
     .review-page-wrapper {
         width: 100% !important;
         max-width: 100% !important;
     }
-    @media (min-width: 1024px) {
-        .review-layout-grid {
-            display: grid !important;
-            grid-template-columns: 360px minmax(0, 1fr) !important;
-            gap: 2rem !important;
-            align-items: start !important;
-        }
-        .review-col-left {
-            width: 360px !important;
-            max-width: 360px !important;
-        }
-        .review-col-right {
-            min-width: 0 !important;
-            width: 100% !important;
-        }
+    .review-layout-stack {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 1.5rem !important;
+        width: 100% !important;
     }
-    @media (max-width: 1023px) {
-        .review-layout-grid {
-            display: flex !important;
-            flex-direction: column !important;
-            gap: 1.5rem !important;
-            width: 100% !important;
-        }
-        .review-col-left, .review-col-right {
-            width: 100% !important;
-            max-width: 100% !important;
-        }
+    .review-section-full {
+        width: 100% !important;
+        max-width: 100% !important;
     }
 </style>
 
@@ -131,37 +113,42 @@
         </a>
     </div>
 
-    {{-- Grid 2 Kolom Sesuai Mockup Figma --}}
-    <div class="review-layout-grid grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start w-full">
+    {{-- Layout Full-Width Memanjang: Penilaian Pembeli -> Beri Ulasan -> Daftar Ulasan --}}
+    <div class="review-layout-stack w-full space-y-6">
 
-        {{-- KOLOM KIRI (lg:col-span-4): Ringkasan Penilaian & Form Beri Ulasan --}}
-        <div class="review-col-left lg:col-span-4 space-y-6">
-
-            {{-- Kartu Penilaian Pembeli --}}
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-4">
+        {{-- Bagian 1: Kartu Penilaian Pembeli (Full-Width) --}}
+        <div class="review-section-full bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <h3 class="font-bold text-base text-slate-900">Penilaian pembeli</h3>
+                <p class="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                    <i class="bi bi-check2 text-emerald-600 font-bold text-sm"></i> {{ $percentHighRating }}% pembeli memberi 4-5 bintang
+                </p>
+            </div>
 
-                <div class="flex items-baseline gap-2">
-                    <span class="text-4xl font-black text-slate-900">{{ number_format($averageRating, 1) }}</span>
-                    <span class="text-sm font-normal text-slate-400">/ 5.0</span>
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center pt-1">
+                {{-- Kiri: Skor & Bintang Rata-rata --}}
+                <div class="md:col-span-4 space-y-2 md:border-r md:border-slate-100 md:pr-6">
+                    <div class="flex items-baseline gap-2">
+                        <span class="text-4xl font-black text-slate-900">{{ number_format($averageRating, 1) }}</span>
+                        <span class="text-sm font-normal text-slate-400">/ 5.0</span>
+                    </div>
+
+                    <div class="flex items-center gap-1 text-amber-400 text-base">
+                        @for($i = 1; $i <= 5; $i++)
+                            @if($i <= floor($averageRating))
+                                <i class="bi bi-star-fill"></i>
+                            @elseif($i - $averageRating < 1)
+                                <i class="bi bi-star-half"></i>
+                            @else
+                                <i class="bi bi-star text-slate-200"></i>
+                            @endif
+                        @endfor
+                    </div>
+                    <p class="text-xs text-slate-400">{{ $totalReviews }} ulasan terverifikasi</p>
                 </div>
 
-                {{-- Bintang Rata-rata --}}
-                <div class="flex items-center gap-1 text-amber-400 text-base">
-                    @for($i = 1; $i <= 5; $i++)
-                        @if($i <= floor($averageRating))
-                            <i class="bi bi-star-fill"></i>
-                        @elseif($i - $averageRating < 1)
-                            <i class="bi bi-star-half"></i>
-                        @else
-                            <i class="bi bi-star text-slate-200"></i>
-                        @endif
-                    @endfor
-                </div>
-                <p class="text-xs text-slate-400">{{ $totalReviews }} ulasan terverifikasi</p>
-
-                {{-- Baris Distribusi Bintang --}}
-                <div class="space-y-2 pt-2 text-xs">
+                {{-- Kanan: Baris Distribusi Bintang Memanjang --}}
+                <div class="md:col-span-8 space-y-2.5 text-xs">
                     @php
                         $starsMeta = [
                             ['star' => 5, 'count' => $count5],
@@ -176,41 +163,37 @@
                         @php
                             $pct = $totalReviews > 0 ? round(($meta['count'] / $totalReviews) * 100) : 0;
                         @endphp
-                        <div class="flex items-center gap-2.5">
-                            <span class="w-6 text-slate-600 font-semibold flex items-center gap-1">{{ $meta['star'] }} <i class="bi bi-star-fill text-slate-400 text-[10px]"></i></span>
-                            <div class="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div class="flex items-center gap-3">
+                            <span class="w-8 text-slate-600 font-semibold flex items-center gap-1">{{ $meta['star'] }} <i class="bi bi-star-fill text-slate-400 text-[10px]"></i></span>
+                            <div class="flex-1 h-2.5 rounded-full bg-slate-100 overflow-hidden">
                                 <div class="h-full bg-[#1b4d3e] rounded-full" style="width: {{ $pct }}%;"></div>
                             </div>
-                            <span class="w-7 text-right text-slate-400">{{ $meta['count'] }}</span>
+                            <span class="w-9 text-right text-slate-400 font-medium">{{ $meta['count'] }}</span>
                         </div>
                     @endforeach
                 </div>
-
-                {{-- Badge Persentase Tinggi --}}
-                <div class="pt-3 border-t border-slate-100">
-                    <p class="text-xs font-medium text-slate-700 flex items-center gap-1.5">
-                        <i class="bi bi-check2 text-emerald-600 font-bold text-sm"></i> {{ $percentHighRating }}% pembeli memberi 4-5 bintang
-                    </p>
-                </div>
             </div>
+        </div>
 
-            {{-- Kartu Form: Beri Ulasan Anda Sesuai Mockup Figma --}}
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-4" data-testid="review-form-card">
+        {{-- Bagian 2: Kartu Form Beri Ulasan Anda (Full-Width) --}}
+        <div class="review-section-full bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-4" data-testid="review-form-card">
                 <div class="flex items-center justify-between">
                     <h3 class="font-bold text-base text-slate-900">Beri ulasan Anda</h3>
-                    <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-full px-2.5 py-0.5 flex items-center gap-1">
-                        <i class="bi bi-check2"></i> Selesai
-                    </span>
+                    @if($eligibleOrder || ($alreadyReviewedOrder && auth()->check()))
+                        <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-full px-2.5 py-0.5 flex items-center gap-1">
+                            <i class="bi bi-check2"></i> Selesai
+                        </span>
+                    @endif
                 </div>
 
-                @if($alreadyReviewedOrder && auth()->check() && !auth()->user()->is($eligibleOrder?->user))
+                @if($alreadyReviewedOrder && auth()->check() && !$eligibleOrder)
                     {{-- Status: Sudah Mengulas (Untuk user yang sudah punya review) --}}
                     <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
                         <p class="text-xs font-bold text-teal-800 flex items-center gap-1.5">
                             <i class="bi bi-check-circle-fill text-teal-600"></i> Anda telah memberikan penilaian untuk pesanan ini.
                         </p>
                         <p class="text-xs text-slate-500">
-                            Pesanan #{{ $alreadyReviewedOrder->order_number ?? 'HSL-251017-041' }} sudah diulas. Terima kasih!
+                            Pesanan #{{ $alreadyReviewedOrder->order_number }} sudah diulas. Terima kasih!
                         </p>
                         <button type="button" disabled class="w-full mt-2 rounded-xl bg-slate-200 text-slate-400 text-xs font-bold py-2.5 cursor-not-allowed">
                             Sudah Mengulas
@@ -287,21 +270,29 @@
                 @else
                     {{-- Status: Belum Memiliki Pesanan Selesai / Belum Login --}}
                     <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
-                        <p class="text-xs font-bold text-slate-700">Belum Dapat Memberikan Ulasan</p>
-                        <p class="text-xs text-slate-500 leading-relaxed">
-                            Anda belum memiliki pesanan berstatus Selesai untuk produk ini.
-                        </p>
-                        <button type="button" disabled class="w-full mt-2 rounded-xl bg-slate-200 text-slate-400 text-xs font-bold py-2.5 cursor-not-allowed">
-                            Beri Ulasan
-                        </button>
+                        @guest
+                            <p class="text-xs font-bold text-slate-700">Masuk untuk Memberi Ulasan</p>
+                            <p class="text-xs text-slate-500 leading-relaxed">
+                                Silakan masuk ke akun HasilLaut. Ulasan hanya dapat diberikan setelah produk diterima (status Selesai).
+                            </p>
+                            <a href="{{ route('login') }}" class="w-full mt-2 inline-flex items-center justify-center rounded-xl bg-[#1b4d3e] hover:bg-[#13372c] text-white text-xs font-bold py-2.5 transition">
+                                Masuk untuk Mengulas
+                            </a>
+                        @else
+                            <p class="text-xs font-bold text-slate-700">Belum Dapat Memberikan Ulasan</p>
+                            <p class="text-xs text-slate-500 leading-relaxed">
+                                Anda belum memiliki pesanan berstatus Selesai untuk produk ini.
+                            </p>
+                            <button type="button" disabled class="w-full mt-2 rounded-xl bg-slate-200 text-slate-400 text-xs font-bold py-2.5 cursor-not-allowed">
+                                Beri Ulasan
+                            </button>
+                        @endguest
                     </div>
                 @endif
-            </div>
-
         </div>
 
-        {{-- KOLOM KANAN (lg:col-span-8): Daftar Ulasan Pembeli & Filter Sesuai Mockup Figma --}}
-        <div class="review-col-right lg:col-span-8 space-y-5" data-testid="reviews-list-container">
+        {{-- Bagian 3: Daftar Ulasan Pembeli & Filter (Full-Width) --}}
+        <div class="review-section-full space-y-5" data-testid="reviews-list-container">
 
             {{-- Header Ulasan Pembeli & Dropdown Sort Sesuai Mockup --}}
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -504,15 +495,17 @@
             @endif
 
             {{-- Status Banner Pembeli di Bagian Bawah Sesuai Mockup Figma --}}
-            <div class="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm flex items-center justify-between gap-3 text-xs text-slate-700">
-                <div class="flex items-center gap-2">
-                    <i class="bi bi-check-lg text-emerald-600 font-bold text-sm"></i>
-                    <span>Anda telah memberikan penilaian untuk pesanan ini. <span class="text-slate-400">Pesanan #{{ $alreadyReviewedOrder->order_number ?? 'HSL-251017-041' }} &bull; Ulasan terkirim</span></span>
+            @if($alreadyReviewedOrder && auth()->check())
+                <div class="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm flex items-center justify-between gap-3 text-xs text-slate-700">
+                    <div class="flex items-center gap-2">
+                        <i class="bi bi-check-lg text-emerald-600 font-bold text-sm"></i>
+                        <span>Anda telah memberikan penilaian untuk pesanan ini. <span class="text-slate-400">Pesanan #{{ $alreadyReviewedOrder->order_number }} &bull; Ulasan terkirim</span></span>
+                    </div>
+                    <span class="shrink-0 font-medium text-slate-600 bg-white border border-slate-200 px-3.5 py-1.5 rounded-xl text-xs">
+                        Sudah mengulas
+                    </span>
                 </div>
-                <span class="shrink-0 font-medium text-slate-600 bg-white border border-slate-200 px-3.5 py-1.5 rounded-xl text-xs">
-                    Sudah mengulas
-                </span>
-            </div>
+            @endif
 
         </div>
 
