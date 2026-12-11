@@ -2,10 +2,10 @@
 
 namespace Tests\Browser;
 
-use App\Models\User;
+use App\Models\KurirDetail;
 use App\Models\Order;
 use App\Models\Shipment;
-use App\Models\KurirDetail;
+use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Dusk\Browser;
 use Tests\DuskTestCase;
@@ -14,7 +14,10 @@ class BuyerOrderTrackingTest extends DuskTestCase
 {
     protected function tearDown(): void
     {
-        Shipment::whereHas('order', fn($q) => $q->where('order_number', 'like', 'ORD-HAS16-%'))->delete();
+        Shipment::whereHas('order', function ($q) {
+            $q->where('order_number', 'like', 'ORD-HAS16-%');
+        })->delete();
+
         Order::where('order_number', 'like', 'ORD-HAS16-%')->delete();
         KurirDetail::where('vehicle_number', 'Z 1234 AB')->delete();
         User::where('username', 'like', 'has16_%')->delete();
@@ -25,7 +28,7 @@ class BuyerOrderTrackingTest extends DuskTestCase
     /**
      * Test 1: Pembeli melihat riwayat pesanan & menggunakan filter status pembayaran
      */
-    public function test_buyer_can_view_and_filter_order_history()
+    public function test_buyer_can_view_and_filter_order_history(): void
     {
         $buyer = User::create([
             'name' => 'Pembeli Test 1',
@@ -43,6 +46,7 @@ class BuyerOrderTrackingTest extends DuskTestCase
             'status_pesanan' => 'paid',
             'users_id_users' => $buyer->id_users,
         ]);
+
         Shipment::create([
             'status' => null,
             'orders_id_orders' => $orderPaid->id_orders,
@@ -57,6 +61,7 @@ class BuyerOrderTrackingTest extends DuskTestCase
             'status_pesanan' => 'unpaid',
             'users_id_users' => $buyer->id_users,
         ]);
+
         Shipment::create([
             'status' => null,
             'orders_id_orders' => $orderUnpaid->id_orders,
@@ -65,13 +70,13 @@ class BuyerOrderTrackingTest extends DuskTestCase
         $this->browse(function (Browser $browser) use ($buyer) {
             $browser->loginAs($buyer)
                 ->visit('/pesanan-saya')
-                ->pause(2500) // Jeda 2,5 detik melihat semua daftar pesanan
+                ->pause(2500)
                 ->assertSee('ORD-HAS16-001')
                 ->assertSee('ORD-HAS16-002')
                 ->select('#payment_status', 'paid')
-                ->pause(1500) // Jeda 1,5 detik setelah memilih dropdown filter
+                ->pause(1500)
                 ->click('#btn-filter')
-                ->pause(2500) // Jeda 2,5 detik melihat hasil setelah difilter
+                ->pause(2500)
                 ->assertSee('ORD-HAS16-001')
                 ->assertDontSee('ORD-HAS16-002');
         });
@@ -80,7 +85,7 @@ class BuyerOrderTrackingTest extends DuskTestCase
     /**
      * Test 2: Saat status pending/packed, peta & info kurir disembunyikan, muncul estimasi Hub
      */
-    public function test_map_and_courier_hidden_when_status_is_packed()
+    public function test_map_and_courier_hidden_when_status_is_packed(): void
     {
         $buyer = User::create([
             'name' => 'Pembeli Test 2',
@@ -98,6 +103,7 @@ class BuyerOrderTrackingTest extends DuskTestCase
             'status_pesanan' => 'paid',
             'users_id_users' => $buyer->id_users,
         ]);
+
         Shipment::create([
             'status' => null,
             'orders_id_orders' => $order->id_orders,
@@ -106,7 +112,7 @@ class BuyerOrderTrackingTest extends DuskTestCase
         $this->browse(function (Browser $browser) use ($buyer, $order) {
             $browser->loginAs($buyer)
                 ->visit('/pesanan-saya/' . $order->id_orders)
-                ->pause(3000) // Jeda 3 detik melihat tampilan Estimasi Persiapan di Hub
+                ->pause(3000)
                 ->assertVisible('#hub-preparation-info')
                 ->assertMissing('#courier-profile-card')
                 ->assertMissing('#live-map-container');
@@ -116,7 +122,7 @@ class BuyerOrderTrackingTest extends DuskTestCase
     /**
      * Test 3: Saat status assigned/picked_up, profil kurir & peta pelacakan muncul
      */
-    public function test_courier_info_and_live_map_visible_when_picked_up()
+    public function test_courier_info_and_live_map_visible_when_picked_up(): void
     {
         $buyer = User::create([
             'name' => 'Pembeli Test 3',
@@ -162,7 +168,7 @@ class BuyerOrderTrackingTest extends DuskTestCase
         $this->browse(function (Browser $browser) use ($buyer, $order) {
             $browser->loginAs($buyer)
                 ->visit('/pesanan-saya/' . $order->id_orders)
-                ->pause(4000) // Jeda 4 detik agar tile peta Leaflet termuat penuh & terlihat jelas
+                ->pause(4000)
                 ->assertVisible('#courier-profile-card')
                 ->assertSee('Budi Santoso')
                 ->assertSee('Z 1234 AB')
@@ -174,7 +180,7 @@ class BuyerOrderTrackingTest extends DuskTestCase
     /**
      * Test 4: Saat status delivered, bukti serah terima barang tampil & peta disembunyikan
      */
-    public function test_proof_of_delivery_visible_when_delivered()
+    public function test_proof_of_delivery_visible_when_delivered(): void
     {
         $buyer = User::create([
             'name' => 'Pembeli Test 4',
@@ -205,7 +211,7 @@ class BuyerOrderTrackingTest extends DuskTestCase
         $this->browse(function (Browser $browser) use ($buyer, $order) {
             $browser->loginAs($buyer)
                 ->visit('/pesanan-saya/' . $order->id_orders)
-                ->pause(3000) // Jeda 3 detik melihat tampilan Bukti Serah Terima Barang
+                ->pause(3000)
                 ->assertVisible('#proof-of-delivery-card')
                 ->assertMissing('#live-map-container');
         });

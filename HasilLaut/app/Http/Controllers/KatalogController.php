@@ -107,12 +107,13 @@ class KatalogController extends Controller
 
     public function show(Request $request, $id)
     {
-        // Ambil detail produk beserta kategori dan batch stok yang masih tersedia (urut FIFO)
+        // Ambil detail produk beserta batch stok tersedia (urut FIFO berdasarkan received_date)
         $product = Product::with([
-            'category',
             'inventoryBatches' => function ($query) {
-                $query->where('stock', '>', 0)->orderBy('received_date', 'asc');
-            }
+                $query->where('stock', '>', 0)
+                    ->orderBy('received_date', 'asc')
+                    ->orderBy('id_inventory_batches', 'asc');
+            },
         ])->findOrFail($id);
 
         // Cek apakah halaman dibuka dari kartu Flash Sale (?flash_sale_item_id=...)
@@ -150,10 +151,42 @@ class KatalogController extends Controller
             $receivedDate = $regularBatch ? $regularBatch->received_date : null;
         }
 
-        // Ambil 4 produk rekomendasi lainnya beserta stoknya
-        $relatedProducts = Product::with('inventoryBatches')
-            ->where('id_product', '!=', $product->id_product)
-            ->latest()
+        // Tentukan harga akhir, harga coret, dan persentase diskon
+        $finalPrice = (float) ($product->price ?? 0);
+        $originalPrice = null;
+        $discountPercent = 0;
+
+        if ($flashSaleItem) {
+            $discountPercent = (int) ($flashSaleItem->discount->percent ?? 0);
+            $originalPrice = (float) ($product->price ?? 0);
+            $finalPrice = !is_null($flashSaleItem->flash_sale_price)
+                ? (float) $flashSaleItem->flash_sale_price
+                : round($originalPrice * (1 - ($discountPercent / 100)));
+        }
+
+        // Ambil ulasan produk secara dinamis dari tabel reviews
+        $reviews = \App\Models\Review::with('user')
+            ->where('product_id_product', $product->id_product)
+            ->latest('id_reviews')
+            ->get();
+
+        $totalReviews = $reviews->count();
+        $averageRating = $totalReviews > 0
+            ? number_format((float) $reviews->avg('rating'), 1, '.', '')
+            : '0.0';
+
+        // Ambil rekomendasi produk lainnya (prioritaskan kategori yang sama)
+        $relatedQuery = Product::with('inventoryBatches')
+            ->where('id_product', '!=', $product->id_product);
+
+        if (!empty($product->categories_id_categories)) {
+            $relatedQuery->orderByRaw(
+                'CASE WHEN categories_id_categories = ? THEN 0 ELSE 1 END',
+                [$product->categories_id_categories]
+            );
+        }
+
+        $relatedProducts = $relatedQuery->latest('id_product')
             ->take(4)
             ->get()
             ->map(function ($rel) {
@@ -161,11 +194,19 @@ class KatalogController extends Controller
                 return $rel;
             });
 
-        return view('pembeli.detail-produk', compact(
+        $viewName = view()->exists('pembeli.detail-produk') ? 'pembeli.detail-produk' : 'pembeli.detail';
+
+        return view($viewName, compact(
             'product',
             'flashSaleItem',
             'availableStock',
             'receivedDate',
+            'finalPrice',
+            'originalPrice',
+            'discountPercent',
+            'reviews',
+            'averageRating',
+            'totalReviews',
             'relatedProducts'
         ));
     }
