@@ -3,11 +3,25 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 
 class OrderMonitoringController extends Controller
 {
+    private function formatDateTime(mixed $value, string $fallback = '-'): string
+    {
+        if (empty($value)) {
+            return $fallback;
+        }
+
+        try {
+            return Carbon::parse($value)->format('d M Y, H:i') . ' WIB';
+        } catch (\Throwable) {
+            return is_string($value) ? $value : $fallback;
+        }
+    }
+
     private function resolveStatus(Order $order): string
     {
         if (Schema::hasColumn('orders', 'status_pesanan') && !empty($order->status_pesanan)) {
@@ -33,46 +47,51 @@ class OrderMonitoringController extends Controller
     private function buildTimeline(Order $order, string $status): array
     {
         $isPaid = ($order->payment && $order->payment->status === 'paid')
+            || in_array($order->status_pesanan ?? '', ['Dibayar', 'Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai'])
             || in_array($status, ['Dibayar', 'Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai']);
 
-        $isPacked = in_array($status, ['Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai'])
+        $isPacked = in_array($order->status_pesanan ?? '', ['Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai'])
+            || in_array($status, ['Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai'])
             || !is_null($order->shipment);
 
-        $isPickedUp = in_array($status, ['Sedang Dikirim', 'Selesai'])
-            || (!is_null($order->shipment?->picked_up_at) && $order->shipment?->status === 'picked_up');
+        $isPickedUp = in_array($order->status_pesanan ?? '', ['Sedang Dikirim', 'Selesai'])
+            || in_array($status, ['Sedang Dikirim', 'Selesai'])
+            || (!empty($order->shipment?->picked_up_at) && $order->shipment?->status === 'picked_up');
 
-        $isDelivered = $status === 'Selesai' || $order->shipment?->status === 'delivered';
+        $isDelivered = ($order->status_pesanan ?? '') === 'Selesai'
+            || $status === 'Selesai'
+            || $order->shipment?->status === 'delivered';
 
         return [
             [
-                'step'  => 'Pesanan Dibuat',
-                'desc'  => 'Order masuk ke sistem Hub Pangandaran',
-                'time'  => $order->created_at?->format('d M Y, H:i') . ' WIB',
-                'done'  => true,
+                'step' => 'Pesanan Dibuat',
+                'desc' => 'Order masuk ke sistem Hub Pangandaran',
+                'time' => $this->formatDateTime($order->created_at),
+                'done' => true,
             ],
             [
-                'step'  => 'Pembayaran Terverifikasi',
-                'desc'  => 'Metode: ' . strtoupper($order->payment->payment_method ?? 'Payment Gateway'),
-                'time'  => $isPaid ? ($order->payment?->updated_at?->format('d M Y, H:i') . ' WIB') : 'Menunggu pelunasan',
-                'done'  => $isPaid,
+                'step' => 'Pembayaran Terverifikasi',
+                'desc' => 'Metode: ' . strtoupper($order->payment->payment_method ?? 'Payment Gateway'),
+                'time' => $isPaid ? $this->formatDateTime($order->payment?->updated_at ?? $order->updated_at, 'Terverifikasi') : 'Menunggu pelunasan',
+                'done' => $isPaid,
             ],
             [
-                'step'  => 'Penyiapan & Cold Chain Packing',
-                'desc'  => 'Komoditas disiapkan & dikemas rantai dingin',
-                'time'  => $isPacked ? ($order->shipment?->assigned_at?->format('d M Y, H:i') ?? $order->updated_at?->format('d M Y, H:i')) . ' WIB' : 'Belum diproses',
-                'done'  => $isPacked,
+                'step' => 'Penyiapan & Cold Chain Packing',
+                'desc' => 'Komoditas disiapkan & dikemas rantai dingin',
+                'time' => $isPacked ? $this->formatDateTime($order->shipment?->assigned_at ?? $order->updated_at, 'Sudah dikemas') : 'Belum diproses',
+                'done' => $isPacked,
             ],
             [
-                'step'  => 'Pengiriman Kurir Internal',
-                'desc'  => 'Paket dibawa kurir ke alamat pembeli',
-                'time'  => $isPickedUp ? ($order->shipment?->picked_up_at?->format('d M Y, H:i') . ' WIB') : 'Menunggu penjemputan',
-                'done'  => $isPickedUp,
+                'step' => 'Pengiriman Kurir Internal',
+                'desc' => 'Paket dibawa kurir ke alamat pembeli',
+                'time' => $isPickedUp ? $this->formatDateTime($order->shipment?->picked_up_at, 'Dalam pengiriman') : 'Menunggu penjemputan',
+                'done' => $isPickedUp,
             ],
             [
-                'step'  => 'Pesanan Diterima',
-                'desc'  => 'Konfirmasi pengiriman selesai di tujuan',
-                'time'  => $isDelivered ? ($order->shipment?->delivered_at?->format('d M Y, H:i') . ' WIB') : 'Belum diterima',
-                'done'  => $isDelivered,
+                'step' => 'Pesanan Diterima',
+                'desc' => 'Konfirmasi pengiriman selesai di tujuan',
+                'time' => $isDelivered ? $this->formatDateTime($order->shipment?->delivered_at, 'Selesai diterima') : 'Belum diterima',
+                'done' => $isDelivered,
             ],
         ];
     }
@@ -122,10 +141,10 @@ class OrderMonitoringController extends Controller
         }
 
         $summary = [
-            'total'     => $orders->count(),
-            'lunas_siap'=> $orders->whereIn('computed_status', ['Dibayar', 'Produk Disiapkan'])->count(),
-            'dikirim'   => $orders->where('computed_status', 'Sedang Dikirim')->count(),
-            'selesai'   => $orders->where('computed_status', 'Selesai')->count(),
+            'total'      => $orders->count(),
+            'lunas_siap' => $orders->whereIn('computed_status', ['Dibayar', 'Produk Disiapkan'])->count(),
+            'dikirim'    => $orders->where('computed_status', 'Sedang Dikirim')->count(),
+            'selesai'    => $orders->where('computed_status', 'Selesai')->count(),
         ];
 
         return view('admin.monitoring.index', compact(

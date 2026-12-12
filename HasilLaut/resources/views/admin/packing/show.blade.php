@@ -5,6 +5,11 @@
 @section('content')
 <div class="p-6 lg:p-8 max-w-[1440px] mx-auto space-y-6">
 
+    {{-- Alert Client Offline (TC-PBI05-004) --}}
+    <div id="offlineAlertBox" class="hidden p-4 rounded-2xl bg-rose-50 border border-rose-300 text-rose-800 text-sm font-bold">
+        Gagal memperbarui status pesanan
+    </div>
+
     {{-- Breadcrumb & Back --}}
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div class="flex items-center gap-3">
@@ -15,13 +20,13 @@
             <div>
                 <div class="flex items-center gap-2.5">
                     <h1 class="text-xl lg:text-2xl font-bold text-[#013137]">
-                        Penyiapan & Pengemasan {{ $order->order_number ?? '#ORD-' . $order->id_orders }}
+                        Detail & Pengemasan {{ $order->order_number ?? '#ORD-' . $order->id_orders }}
                     </h1>
-                    <span class="px-3 py-1 rounded-full text-xs font-bold {{ $isAlreadyPacked ? 'bg-[#215E68] text-white' : ($isPaid ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700') }}">
-                        {{ $order->status_pesanan ?? 'Menunggu Pembayaran' }}
+                    <span class="px-3 py-1 rounded-full text-xs font-bold {{ $isAlreadyPacked ? 'bg-[#215E68] text-white' : ($order->computed_status === 'Dibayar' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800') }}">
+                        {{ $order->computed_status }}
                     </span>
                 </div>
-                <p class="text-xs text-slate-500 mt-0.5">Dibuat pada {{ $order->created_at?->format('d M Y, H:i') }} WIB • Hub Pangandaran</p>
+                <p class="text-xs text-slate-500 mt-0.5">Dibuat pada {{ \Carbon\Carbon::parse($order->created_at)->format('d M Y, H:i') }} WIB • Hub Pangandaran</p>
             </div>
         </div>
     </div>
@@ -33,8 +38,14 @@
         </div>
     @endif
 
+    @if(session('info'))
+        <div class="p-4 rounded-2xl bg-[#297376]/10 border border-[#297376]/30 text-[#013137] text-sm font-medium">
+            {{ session('info') }}
+        </div>
+    @endif
+
     @if(session('error'))
-        <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium">
+        <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-bold">
             {{ session('error') }}
         </div>
     @endif
@@ -45,29 +56,29 @@
         </div>
     @endif
 
-    {{-- Peringatan Keras TC-PBI05-003 jika belum dibayar --}}
+    {{-- Peringatan TC-PBI05-003 jika belum dibayar / Pending --}}
     @if(!$isPaid)
         <div class="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex items-start gap-3">
             <span class="text-amber-600 font-bold text-lg leading-none">!</span>
             <div>
-                <h3 class="text-sm font-bold text-amber-900">Pesanan Belum Dibayar (Pending Pembayaran)</h3>
+                <h3 class="text-sm font-bold text-amber-900">Status Pesanan: Pending (Belum Dibayar)</h3>
                 <p class="text-xs text-amber-800 mt-1">
-                    Tombol pembaruan status pengemasan dikunci secara otomatis sampai pembayaran pelanggan terkonfirmasi lunas oleh sistem.
+                    Tombol "Tandai Produk Disiapkan" dalam kondisi nonaktif (disabled) dan aksi pengemasan ditolak selama pembayaran belum berstatus lunas.
                 </p>
             </div>
         </div>
     @endif
 
-    {{-- Grid Utama 12 Kolom (MacBook Pro 16 Layout) --}}
+    {{-- Grid Utama 12 Kolom --}}
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
-        {{-- Kolom Kiri (7 Kolom): Daftar Rincian Item Belanjaan (TC-PBI05-002) --}}
+        {{-- Kolom Kiri (7 Kolom): Rincian Item & Catatan Khusus Pembeli (TC-PBI05-002) --}}
         <div class="lg:col-span-7 space-y-6">
             <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
                 <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
                     <div>
-                        <h2 class="text-base font-bold text-[#013137]">Rincian Komoditas yang Harus Disiapkan</h2>
-                        <p class="text-xs text-slate-500">Periksa jenis ikan, berat timbangan, dan asal batch stok sebelum dibungkus</p>
+                        <h2 class="text-base font-bold text-[#013137]">Rincian Item Belanjaan</h2>
+                        <p class="text-xs text-slate-500">Nama komoditas, foto produk, berat (kg), dan catatan pembeli</p>
                     </div>
                     <span class="px-3 py-1 rounded-xl bg-[#297376]/10 text-[#297376] text-xs font-bold">
                         Total: {{ number_format($totalWeight, 2) }} kg
@@ -92,11 +103,11 @@
                                     <h3 class="text-sm font-bold text-[#013137]">{{ $product->name ?? 'Produk HasilLaut' }}</h3>
                                     @if($item->flash_sale_item_id)
                                         <span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
-                                            Stok Flash Sale
+                                            Flash Sale
                                         </span>
                                     @else
                                         <span class="px-2 py-0.5 rounded-md bg-[#5C9396]/15 text-[#215E68] text-[10px] font-bold">
-                                            {{ $product->category->name ?? 'Ikan Segar' }}
+                                            {{ $product->category->name ?? 'Segar' }}
                                         </span>
                                     @endif
                                 </div>
@@ -110,7 +121,7 @@
                                         Berat: {{ number_format($item->quantity, 2) }} kg
                                     </span>
                                     <span class="text-slate-500">
-                                        Harga Satuan: Rp {{ number_format($item->price, 0, ',', '.') }}/kg
+                                        Harga: Rp {{ number_format($item->price, 0, ',', '.') }}/kg
                                     </span>
                                 </div>
                             </div>
@@ -123,20 +134,12 @@
                     @endforeach
                 </div>
 
-                {{-- Ringkasan Biaya --}}
-                <div class="bg-[#F8FAFC] px-6 py-4 border-t border-slate-200/70 space-y-1.5 text-xs">
-                    <div class="flex justify-between text-slate-600">
-                        <span>Subtotal Produk</span>
-                        <span class="font-semibold">Rp {{ number_format($order->subtotal_amount, 0, ',', '.') }}</span>
-                    </div>
-                    <div class="flex justify-between text-slate-600">
-                        <span>Ongkos Kirim Kurir Internal</span>
-                        <span class="font-semibold">Rp {{ number_format($order->shipping_cost, 0, ',', '.') }}</span>
-                    </div>
-                    <div class="flex justify-between text-sm font-bold text-[#013137] pt-2 border-t border-slate-200">
-                        <span>Total Pembayaran</span>
-                        <span>Rp {{ number_format($order->total_amount, 0, ',', '.') }}</span>
-                    </div>
+                {{-- Catatan Khusus Pembeli (TC-PBI05-002) --}}
+                <div class="px-6 py-4 bg-[#F8FAFC] border-t border-slate-200/70">
+                    <p class="text-xs font-bold text-[#013137]">Catatan Khusus Pembeli</p>
+                    <p class="text-xs text-slate-600 mt-1">
+                        {{ $buyerNote ?? 'Tidak ada catatan khusus dari pembeli.' }}
+                    </p>
                 </div>
             </div>
 
@@ -151,15 +154,15 @@
                     </p>
                 </div>
                 <div>
-                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Status Verifikasi Pembayaran</h3>
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Pembayaran & Total</h3>
                     <p class="text-sm font-bold text-[#013137]">
-                        Metode: {{ strtoupper($order->payment->payment_method ?? 'Payment Gateway') }}
+                        Rp {{ number_format($order->total_amount, 0, ',', '.') }}
                     </p>
                     <p class="text-xs text-slate-500 mt-1">
-                        ID Transaksi: {{ $order->payment->payment_gateway_inv_id ?? '-' }}
+                        Metode: {{ strtoupper($order->payment->payment_method ?? 'Payment Gateway') }} • {{ $order->payment->payment_gateway_inv_id ?? '-' }}
                     </p>
-                    <span class="inline-block mt-2 px-3 py-1 rounded-lg text-xs font-bold {{ $isPaid ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200' }}">
-                        {{ $isPaid ? 'TERKONFIRMASI LUNAS' : 'BELUM DIBAYAR (PENDING)' }}
+                    <span class="inline-block mt-2 px-3 py-1 rounded-lg text-xs font-bold {{ $isPaid ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200' }}">
+                        {{ $isPaid ? 'Dibayar' : 'Pending' }}
                     </span>
                 </div>
             </div>
@@ -170,8 +173,8 @@
             <div class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-5">
                 <div class="border-b border-slate-100 pb-4">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-[#297376]">SOP Gudang Hub</span>
-                    <h2 class="text-base font-bold text-[#013137] mt-0.5">Standar Pengemasan Rantai Dingin (Cold Chain)</h2>
-                    <p class="text-xs text-slate-500 mt-1">Pastikan seluruh tahap fisik selesai sebelum menyerahkan ke antrean kurir.</p>
+                    <h2 class="text-base font-bold text-[#013137] mt-0.5">Cold Chain Packaging Checklist</h2>
+                    <p class="text-xs text-slate-500 mt-1">Lengkapi checklist pengemasan rantai dingin sebelum menyerahkan ke antrean kurir.</p>
                 </div>
 
                 <form id="packingForm" action="{{ route('admin.packing.update', $order->id_orders) }}" method="POST" class="space-y-4">
@@ -179,9 +182,9 @@
 
                     @php
                         $checklistItems = [
-                            'timbang'   => 'Berat bersih komoditas sesuai timbangan pesanan (' . number_format($totalWeight, 2) . ' kg)',
-                            'bersih'    => 'Komoditas telah dibersihkan & dikemas dalam plastik vakum/kedap air',
-                            'pendingin' => 'Ice pack / gel pendingin terpasang sesuai standar suhu rantai dingin',
+                            'timbang'   => 'Berat bersih komoditas sesuai pesanan (' . number_format($totalWeight, 2) . ' kg)',
+                            'bersih'    => 'Komoditas telah dibersihkan & dikemas dalam plastik kedap air',
+                            'pendingin' => 'Ice pack / gel pendingin terpasang sesuai standar rantai dingin',
                             'label'     => 'Label nomor pesanan (' . ($order->order_number ?? '#ORD-' . $order->id_orders) . ') & alamat tertempel jelas',
                         ];
                     @endphp
@@ -200,19 +203,18 @@
 
                     <div>
                         <label for="packing_note" class="block text-xs font-semibold text-[#013137] mb-1.5">
-                            Catatan Gudang (Opsional)
+                            Catatan Pengemasan Gudang (Opsional)
                         </label>
                         <textarea id="packing_note" name="packing_note" rows="2"
                                   {{ (!$isPaid || $isAlreadyPacked) ? 'disabled' : '' }}
-                                  placeholder="Contoh: Tambahan 2 ice gel karena jarak pengiriman ke Parigi..."
+                                  placeholder="Contoh: Tambahan ice pack untuk pengiriman jarak jauh..."
                                   class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-[#013137] focus:outline-none focus:border-[#215E68] disabled:bg-slate-100"></textarea>
                     </div>
 
-                    {{-- Tombol Utama Pembaruan Status (TC-PBI05-001 & TC-PBI05-003) --}}
                     @if($isAlreadyPacked)
                         <div class="p-3.5 rounded-xl bg-[#215E68]/10 border border-[#215E68]/20 text-center">
-                            <p class="text-xs font-bold text-[#013137]">Pesanan Sudah Selesai Dikemas</p>
-                            <p class="text-[11px] text-[#215E68] mt-0.5">Paket telah masuk ke daftar antrean penugasan kurir internal.</p>
+                            <p class="text-xs font-bold text-[#013137]">Status: produk_disiapkan</p>
+                            <p class="text-[11px] text-[#215E68] mt-0.5">Pesanan sudah masuk ke antrean kurir.</p>
                         </div>
                     @else
                         <button type="submit" id="btnTandaiDisiapkan"
@@ -228,14 +230,20 @@
     </div>
 </div>
 
-{{-- Peringatan Koneksi Terputus di Sisi Client (TC-PBI05-004) --}}
+{{-- Proteksi Koneksi Terputus (TC-PBI05-004) --}}
 <script>
     document.getElementById('packingForm')?.addEventListener('submit', function (e) {
+        const offlineBox = document.getElementById('offlineAlertBox');
         if (!navigator.onLine) {
             e.preventDefault();
-            alert('Koneksi internet terputus! Pembaruan status pengemasan dibatalkan untuk mencegah inkonsistensi data. Silakan periksa jaringan Anda.');
+            if (offlineBox) {
+                offlineBox.classList.remove('hidden');
+                offlineBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            alert('Gagal memperbarui status pesanan');
             return;
         }
+        offlineBox?.classList.add('hidden');
         const btn = document.getElementById('btnTandaiDisiapkan');
         if (btn && !btn.disabled) {
             btn.disabled = true;
