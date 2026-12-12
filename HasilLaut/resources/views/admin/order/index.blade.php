@@ -169,10 +169,10 @@
                                         $opIcon = '📦';
                                     }
 
-                                    $buyerName = optional($order->pembeliDetail)->name
+                                    $buyerName = optional($order->user)->name
+                                        ?? optional($order->pembeliDetail)->name
                                         ?? optional($order->pembeliDetail)->full_name
                                         ?? optional($order->pembeliDetail)->nama_lengkap
-                                        ?? optional($order->user)->name
                                         ?? 'Pembeli #' . $order->users_id_users;
 
                                     $buyerAddress = optional($order->pembeliDetail)->address

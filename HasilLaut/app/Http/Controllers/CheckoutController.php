@@ -135,7 +135,7 @@ class CheckoutController extends Controller
                     'status'       => 'success',
                     'cod'          => true,
                     'order_number' => $order->order_number,
-                    'redirect'     => route('pembeli.katalog'),
+                    'redirect'     => route('buyer.orders.show', $order->id_orders),
                 ]);
             }
 
@@ -293,7 +293,7 @@ class CheckoutController extends Controller
 
                         $orderUpdates = [];
                         if (Schema::hasColumn('orders', 'status_pesanan')) {
-                            $orderUpdates['status_pesanan'] = 'Lunas';
+                            $orderUpdates['status_pesanan'] = 'Dibayar';
                         }
                         if (Schema::hasColumn('orders', 'status')) {
                             $orderUpdates['status'] = 'lunas';
@@ -374,7 +374,7 @@ class CheckoutController extends Controller
     }
 
     // === [PERBAIKAN #6 - BARIS 253]: Tambah method status() untuk menangani redirect ke /pesanan/status ===
-    public function status()
+        public function status()
     {
         $userId = Auth::id();
 
@@ -383,11 +383,12 @@ class CheckoutController extends Controller
             ->latest('id_orders')
             ->first();
 
-        if (view()->exists('pembeli.pesanan.status')) {
-            return view('pembeli.pesanan.status', compact('order'));
+        if ($order) {
+            return redirect()
+                ->route('buyer.orders.show', $order->id_orders)
+                ->with('success', 'Pesanan ' . ($order->order_number ?? '') . ' berhasil dibuat!');
         }
 
-        return redirect()->route('pembeli.katalog')
-            ->with('success', 'Pesanan ' . ($order->order_number ?? '') . ' berhasil dibuat!');
+        return redirect()->route('buyer.orders.index');
     }
 }
