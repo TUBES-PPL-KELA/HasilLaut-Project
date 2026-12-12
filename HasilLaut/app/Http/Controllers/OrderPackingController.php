@@ -3,45 +3,119 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Models\Shipment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class OrderPackingController extends Controller
 {
-    /**
-     * Menampilkan daftar pesanan yang perlu disiapkan & dikemas (PBI-05)
-     */
+    private function hasStatusPesananColumn(): bool
+    {
+        return Schema::hasColumn('orders', 'status_pesanan');
+    }
+
+    private function isPackedStatus(string $status): bool
+    {
+        return in_array(strtolower($status), [
+            'produk_disiapkan',
+            'produk disiapkan',
+            'menunggu kurir',
+            'sedang dikirim',
+            'selesai',
+        ], true);
+    }
+
+    private function isPaidOrder(Order $order): bool
+    {
+        if ($order->payment && $order->payment->status === 'paid') {
+            return true;
+        }
+
+        $rawStatus = strtolower((string) ($order->status_pesanan ?? ''));
+        return in_array($rawStatus, [
+            'dibayar',
+            'paid',
+            'produk_disiapkan',
+            'produk disiapkan',
+            'menunggu kurir',
+            'sedang dikirim',
+            'selesai',
+        ], true);
+    }
+
+    private function resolveOrderStatus(Order $order): string
+    {
+        if ($this->hasStatusPesananColumn() && !empty($order->status_pesanan)) {
+            $val = (string) $order->status_pesanan;
+            if (strtolower($val) === 'menunggu pembayaran') {
+                return 'Pending';
+            }
+            return $val;
+        }
+
+        if ($order->shipment) {
+            return match ($order->shipment->status) {
+                'delivered' => 'Selesai',
+                'picked_up' => 'Sedang Dikirim',
+                'assigned'  => 'produk_disiapkan',
+                default     => 'produk_disiapkan',
+            };
+        }
+
+        if ($order->payment && $order->payment->status === 'paid') {
+            return 'Dibayar';
+        }
+
+        return 'Pending';
+    }
+
+    private function extractBuyerNote(Order $order): ?string
+    {
+        foreach (['catatan_pembeli', 'notes', 'note', 'catatan'] as $field) {
+            if (!empty($order->{$field})) {
+                return (string) $order->{$field};
+            }
+            if ($order->pembeliDetail && !empty($order->pembeliDetail->{$field})) {
+                return (string) $order->pembeliDetail->{$field};
+            }
+        }
+
+        return null;
+    }
+
     public function index(Request $request)
     {
         $statusFilter = $request->query('status', 'all');
 
-        $query = Order::with(['user', 'pembeliDetail', 'payment', 'orderItems.product'])
-            ->orderByDesc('created_at');
-
-        if ($statusFilter === 'perlu_dikemas') {
-            $query->where('status_pesanan', 'Dibayar');
-        } elseif ($statusFilter === 'siap_kirim') {
-            $query->where('status_pesanan', 'Produk Disiapkan');
-        } elseif ($statusFilter === 'belum_bayar') {
-            $query->whereIn('status_pesanan', ['Menunggu Pembayaran', 'Pending']);
-        }
-
-        $orders = $query->get();
+        $allOrders = Order::with(['user', 'pembeliDetail', 'payment', 'shipment', 'orderItems.product'])
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(function (Order $order) {
+                $order->computed_status = $this->resolveOrderStatus($order);
+                $order->is_paid_flag = $this->isPaidOrder($order);
+                $order->is_packed_flag = $this->isPackedStatus($order->computed_status);
+                return $order;
+            });
 
         $counts = [
-            'all'           => Order::count(),
-            'perlu_dikemas' => Order::where('status_pesanan', 'Dibayar')->count(),
-            'siap_kirim'    => Order::where('status_pesanan', 'Produk Disiapkan')->count(),
-            'belum_bayar'   => Order::whereIn('status_pesanan', ['Menunggu Pembayaran', 'Pending'])->count(),
+            'all'           => $allOrders->count(),
+            'dibayar'       => $allOrders->where('computed_status', 'Dibayar')->count(),
+            'disiapkan'     => $allOrders->filter(fn (Order $o) => $o->is_packed_flag)->count(),
+            'pending'       => $allOrders->whereIn('computed_status', ['Pending', 'Menunggu Pembayaran'])->count(),
         ];
+
+        $orders = match ($statusFilter) {
+            'dibayar'   => $allOrders->where('computed_status', 'Dibayar')->values(),
+            'disiapkan' => $allOrders->filter(fn (Order $o) => $o->is_packed_flag)->values(),
+            'pending'   => $allOrders->whereIn('computed_status', ['Pending', 'Menunggu Pembayaran'])->values(),
+            default     => $allOrders,
+        };
 
         return view('admin.packing.index', compact('orders', 'counts', 'statusFilter'));
     }
 
-    /**
-     * Menampilkan halaman Detail Rincian Item & Cold Chain Packaging Checklist
-     */
     public function show($id)
     {
         $order = Order::with([
@@ -53,42 +127,43 @@ class OrderPackingController extends Controller
             'orderItems.flashSaleItem.discount',
         ])->findOrFail($id);
 
-        $isPaid = ($order->payment && $order->payment->status === 'paid')
-            || in_array($order->status_pesanan, ['Dibayar', 'Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai']);
-
-        $isAlreadyPacked = in_array($order->status_pesanan, ['Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai']);
-
+        $order->computed_status = $this->resolveOrderStatus($order);
+        $isPaid = $this->isPaidOrder($order);
+        $isAlreadyPacked = $this->isPackedStatus($order->computed_status);
         $totalWeight = $order->orderItems->sum('quantity');
+        $buyerNote = $this->extractBuyerNote($order);
 
-        return view('admin.packing.show', compact('order', 'isPaid', 'isAlreadyPacked', 'totalWeight'));
+        return view('admin.packing.show', compact(
+            'order',
+            'isPaid',
+            'isAlreadyPacked',
+            'totalWeight',
+            'buyerNote'
+        ));
     }
 
-    /**
-     * Memperbarui status pesanan menjadi "Produk Disiapkan" (TC-PBI05-001, 003, 004)
-     */
     public function markAsPacked(Request $request, $id)
     {
-        $order = Order::with(['payment'])->findOrFail($id);
+        $order = Order::with(['payment', 'shipment'])->findOrFail($id);
+        $currentStatus = $this->resolveOrderStatus($order);
+        $isPaid = $this->isPaidOrder($order);
 
-        // Proteksi TC-PBI05-003: Tolak jika pembayaran belum lunas
-        $isPaid = ($order->payment && $order->payment->status === 'paid')
-            || $order->status_pesanan === 'Dibayar';
-
+        // TC-PBI05-003: Tolak jika pesanan belum dibayar / Pending
         if (!$isPaid) {
             return redirect()
                 ->route('admin.packing.show', $order->id_orders)
-                ->with('error', 'Pesanan belum dibayar! Status pengemasan tidak dapat diperbarui sebelum pembayaran terkonfirmasi lunas.');
+                ->with('error', 'Pesanan masih berstatus Pending / belum dibayar. Status pengemasan tidak dapat diperbarui.');
         }
 
-        if ($order->status_pesanan === 'Produk Disiapkan') {
+        if ($this->isPackedStatus($currentStatus)) {
             return redirect()
                 ->route('admin.packing.show', $order->id_orders)
-                ->with('info', 'Pesanan ini sudah berstatus Produk Disiapkan dan masuk antrean kurir.');
+                ->with('info', 'Pesanan ini sudah berstatus produk_disiapkan dan masuk antrean kurir.');
         }
 
         $request->validate([
-            'checklist'   => 'required|array|min:4',
-            'packing_note'=> 'nullable|string|max:255',
+            'checklist'    => 'required|array|min:4',
+            'packing_note' => 'nullable|string|max:255',
         ], [
             'checklist.required' => 'Harap centang seluruh poin Cold Chain Packaging Checklist sebelum menandai produk disiapkan.',
             'checklist.min'      => 'Seluruh 4 standar pengemasan rantai dingin wajib dicentang.',
@@ -97,21 +172,33 @@ class OrderPackingController extends Controller
         try {
             DB::beginTransaction();
 
-            $order->status_pesanan = 'Produk Disiapkan';
-            $order->save();
+            if ($this->hasStatusPesananColumn()) {
+                $order->status_pesanan = 'produk_disiapkan';
+                $order->save();
+            }
+
+            if (!$order->shipment) {
+                Shipment::create([
+                    'orders_id_orders' => $order->id_orders,
+                    'status'           => 'assigned',
+                    'assigned_at'      => now(),
+                    'picked_up_at'     => now(),
+                    'delivered_at'     => now(),
+                ]);
+            }
 
             DB::commit();
 
             return redirect()
                 ->route('admin.packing.show', $order->id_orders)
-                ->with('success', 'Status pesanan ' . $order->order_number . ' berhasil diperbarui menjadi "Produk Disiapkan" dan masuk ke antrean penugasan kurir.');
+                ->with('success', 'Status pesanan ' . ($order->order_number ?? '#ORD-' . $order->id_orders) . ' berhasil diperbarui menjadi produk_disiapkan dan masuk antrean kurir.');
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Gagal memperbarui status pengemasan PBI-05: ' . $e->getMessage());
+            Log::error('Gagal memperbarui status pesanan PBI-05: ' . $e->getMessage());
 
             return redirect()
                 ->route('admin.packing.show', $order->id_orders)
-                ->with('error', 'Terjadi gangguan sistem/koneksi saat menyimpan status pengemasan. Status belum berubah, silakan coba lagi.');
+                ->with('error', 'Gagal memperbarui status pesanan');
         }
     }
 }
