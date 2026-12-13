@@ -20,6 +20,98 @@
                 Hub Pangandaran &bull; {{ \Carbon\Carbon::now()->translatedFormat('d M Y') }}
             </div>
 
+            @php
+                $notifUser = auth()->user();
+                $adminNotifications = ($notifUser && method_exists($notifUser, 'unreadNotifications'))
+                    ? $notifUser->unreadNotifications()->latest()->take(6)->get()
+                    : collect();
+
+                if ($adminNotifications->isEmpty() && \Illuminate\Support\Facades\Schema::hasTable('notifications') && $notifUser) {
+                    $adminNotifications = \Illuminate\Support\Facades\DB::table('notifications')
+                        ->where('notifiable_id', $notifUser->getKey())
+                        ->orderByDesc('created_at')
+                        ->limit(6)
+                        ->get();
+                }
+
+                $unreadNotifCount = ($notifUser && method_exists($notifUser, 'unreadNotifications'))
+                    ? $notifUser->unreadNotifications()->count()
+                    : $adminNotifications->count();
+            @endphp
+
+            <!-- Tombol & Dropdown Notifikasi (Logo Bel) -->
+            <div class="relative" id="adminNotifWrapper">
+                <button type="button"
+                        id="btnAdminNotifBell"
+                        onclick="toggleAdminNotifDropdown(event)"
+                        aria-label="Notifikasi Pesanan"
+                        title="Notifikasi Pesanan"
+                        class="relative inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-[#013137] shadow-xs transition cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V4a2 2 0 10-4 0v1.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path>
+                    </svg>
+
+                    @if($unreadNotifCount > 0)
+                        <span id="adminNotifBadge"
+                              class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold flex items-center justify-center leading-none">
+                            {{ $unreadNotifCount > 99 ? '99+' : $unreadNotifCount }}
+                        </span>
+                    @endif
+                </button>
+
+                <!-- Dropdown Daftar Notifikasi -->
+                <div id="adminNotifDropdown"
+                     class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-gray-200 shadow-xl z-50 overflow-hidden">
+                    <div class="px-4 py-3 border-b border-gray-100 bg-slate-50/70 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-extrabold text-[#013137]">Notifikasi Pesanan</span>
+                            <span class="px-2 py-0.5 rounded-md bg-teal-50 border border-teal-100 text-[10px] font-bold text-[#215E68]">
+                                {{ $unreadNotifCount }} belum dibaca
+                            </span>
+                        </div>
+                        <a href="{{ route('admin.packing.index') }}"
+                           class="text-[11px] font-bold text-[#215E68] hover:underline">
+                            Semua &rarr;
+                        </a>
+                    </div>
+
+                    <div class="divide-y divide-gray-100 max-h-80 overflow-y-auto">
+                        @forelse($adminNotifications as $notif)
+                            @php
+                                $rawData = $notif->data ?? [];
+                                $payload = is_array($rawData) ? $rawData : (json_decode($rawData, true) ?? []);
+                                $orderId = $payload['order_id'] ?? null;
+                                $orderNumber = $payload['order_number'] ?? null;
+                                $targetUrl = $orderId
+                                    ? route('admin.packing.index', ['selected' => $orderId])
+                                    : route('admin.packing.index');
+                            @endphp
+                            <a href="{{ $targetUrl }}"
+                               class="block px-4 py-3 hover:bg-slate-50 transition">
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="text-xs font-extrabold text-[#013137]">
+                                        {{ $payload['title'] ?? 'Notifikasi Pesanan' }}
+                                    </p>
+                                    @if($orderNumber)
+                                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-gray-600 shrink-0">
+                                            {{ $orderNumber }}
+                                        </span>
+                                    @endif
+                                </div>
+                                <p class="text-[11px] text-gray-600 mt-1 leading-relaxed">
+                                    {{ $payload['message'] ?? 'Terdapat pembaruan transaksi/pesanan terbaru.' }}
+                                </p>
+                            </a>
+                        @empty
+                            <div class="px-4 py-8 text-center">
+                                <p class="text-xs font-medium text-gray-400">Belum ada notifikasi baru.</p>
+                            </div>
+                        @endforelse
+                    </div>
+                </div>
+            </div>
+
             <!-- Tombol Buka Modal Ekspor Laporan -->
             <button type="button"
                     onclick="openExportModal()"
@@ -673,6 +765,24 @@
 </div>
 
 <script>
+    function toggleAdminNotifDropdown(event) {
+        if (event) {
+            event.stopPropagation();
+        }
+        const dropdown = document.getElementById('adminNotifDropdown');
+        if (dropdown) {
+            dropdown.classList.toggle('hidden');
+        }
+    }
+
+    document.addEventListener('click', function (event) {
+        const wrapper = document.getElementById('adminNotifWrapper');
+        const dropdown = document.getElementById('adminNotifDropdown');
+        if (wrapper && dropdown && !wrapper.contains(event.target)) {
+            dropdown.classList.add('hidden');
+        }
+    });
+
     function switchSalesChart(mode) {
         const titleEl = document.getElementById('salesChartTitle');
         const unitEl = document.getElementById('salesChartUnit');
@@ -689,14 +799,12 @@
         if (mode === 'daily') {
             titleEl.textContent = 'Grafik Tren Penjualan 7 Hari Terakhir';
             unitEl.textContent = @json($dailyUnitLabel);
-
             chartDaily.classList.remove('hidden');
             chartMonthly.classList.add('hidden');
             summaryDaily.classList.remove('hidden');
             summaryDaily.classList.add('flex');
             summaryMonthly.classList.add('hidden');
             summaryMonthly.classList.remove('flex');
-
             btnDaily.classList.add(...activeClasses);
             btnDaily.classList.remove(...inactiveClasses);
             btnMonthly.classList.remove(...activeClasses);
@@ -704,14 +812,12 @@
         } else {
             titleEl.textContent = 'Grafik Tren Penjualan per Bulan ({{ $currentYear }})';
             unitEl.textContent = 'Satuan: Juta Rupiah';
-
             chartMonthly.classList.remove('hidden');
             chartDaily.classList.add('hidden');
             summaryMonthly.classList.remove('hidden');
             summaryMonthly.classList.add('flex');
             summaryDaily.classList.add('hidden');
             summaryDaily.classList.remove('flex');
-
             btnMonthly.classList.add(...activeClasses);
             btnMonthly.classList.remove(...inactiveClasses);
             btnDaily.classList.remove(...activeClasses);
@@ -731,7 +837,6 @@
         if (mode === 'month') {
             boxMonth.classList.remove('hidden');
             boxYear.classList.add('hidden');
-
             btnMonth.classList.add(...activeClasses);
             btnMonth.classList.remove(...inactiveClasses);
             btnYear.classList.remove(...activeClasses);
@@ -739,7 +844,6 @@
         } else {
             boxYear.classList.remove('hidden');
             boxMonth.classList.add('hidden');
-
             btnYear.classList.add(...activeClasses);
             btnYear.classList.remove(...inactiveClasses);
             btnMonth.classList.remove(...activeClasses);
