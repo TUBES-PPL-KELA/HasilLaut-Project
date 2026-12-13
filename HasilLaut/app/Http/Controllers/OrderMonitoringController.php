@@ -22,44 +22,69 @@ class OrderMonitoringController extends Controller
         }
     }
 
-    private function resolveStatus(Order $order): string
+    /**
+     * Menyamakan variasi penulisan status di DB/model menjadi key filter standar
+     */
+    private function normalizeStatusKey(string $raw): string
+    {
+        $key = strtolower(trim($raw));
+
+        return match ($key) {
+            'menunggu pembayaran', 'pending', 'pending pembayaran' => 'pending',
+            'dibayar', 'paid'                                      => 'dibayar',
+            'produk_disiapkan', 'produk disiapkan', 'menunggu kurir' => 'produk_disiapkan',
+            'sedang dikirim', 'sedang_dikirim', 'picked_up'        => 'sedang_dikirim',
+            'selesai', 'delivered'                                 => 'selesai',
+            default                                                => $key,
+        };
+    }
+
+    private function formatStatusLabel(string $normalizedKey): string
+    {
+        return match ($normalizedKey) {
+            'pending'          => 'Menunggu Pembayaran',
+            'dibayar'          => 'Dibayar',
+            'produk_disiapkan' => 'Produk Disiapkan',
+            'sedang_dikirim'   => 'Sedang Dikirim',
+            'selesai'          => 'Selesai',
+            default            => ucfirst(str_replace('_', ' ', $normalizedKey)),
+        };
+    }
+
+    private function resolveStatusKey(Order $order): string
     {
         if (Schema::hasColumn('orders', 'status_pesanan') && !empty($order->status_pesanan)) {
-            return $order->status_pesanan;
+            return $this->normalizeStatusKey((string) $order->status_pesanan);
         }
 
         if ($order->shipment) {
             return match ($order->shipment->status) {
-                'delivered' => 'Selesai',
-                'picked_up' => 'Sedang Dikirim',
-                'assigned'  => 'Produk Disiapkan',
-                default     => 'Produk Disiapkan',
+                'delivered' => 'selesai',
+                'picked_up' => 'sedang_dikirim',
+                'assigned'  => 'produk_disiapkan',
+                default     => 'produk_disiapkan',
             };
         }
 
         if ($order->payment && $order->payment->status === 'paid') {
-            return 'Dibayar';
+            return 'dibayar';
         }
 
-        return 'Menunggu Pembayaran';
+        return 'pending';
     }
 
-    private function buildTimeline(Order $order, string $status): array
+    private function buildTimeline(Order $order, string $statusKey): array
     {
         $isPaid = ($order->payment && $order->payment->status === 'paid')
-            || in_array($order->status_pesanan ?? '', ['Dibayar', 'Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai'])
-            || in_array($status, ['Dibayar', 'Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai']);
+            || in_array($statusKey, ['dibayar', 'produk_disiapkan', 'sedang_dikirim', 'selesai'], true);
 
-        $isPacked = in_array($order->status_pesanan ?? '', ['Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai'])
-            || in_array($status, ['Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai'])
+        $isPacked = in_array($statusKey, ['produk_disiapkan', 'sedang_dikirim', 'selesai'], true)
             || !is_null($order->shipment);
 
-        $isPickedUp = in_array($order->status_pesanan ?? '', ['Sedang Dikirim', 'Selesai'])
-            || in_array($status, ['Sedang Dikirim', 'Selesai'])
+        $isPickedUp = in_array($statusKey, ['sedang_dikirim', 'selesai'], true)
             || (!empty($order->shipment?->picked_up_at) && $order->shipment?->status === 'picked_up');
 
-        $isDelivered = ($order->status_pesanan ?? '') === 'Selesai'
-            || $status === 'Selesai'
+        $isDelivered = $statusKey === 'selesai'
             || $order->shipment?->status === 'delivered';
 
         return [
@@ -99,7 +124,11 @@ class OrderMonitoringController extends Controller
     public function index(Request $request)
     {
         $search = trim((string) $request->query('search', ''));
-        $statusFilter = (string) $request->query('status', 'all');
+        $rawStatusFilter = trim((string) $request->query('status', 'all'));
+        $statusFilter = ($rawStatusFilter === '' || strtolower($rawStatusFilter) === 'all')
+            ? 'all'
+            : $this->normalizeStatusKey($rawStatusFilter);
+
         $startDate = $request->query('start_date');
         $endDate = $request->query('end_date');
 
@@ -122,13 +151,15 @@ class OrderMonitoringController extends Controller
         }
 
         $orders = $query->get()->map(function (Order $order) {
-            $order->computed_status = $this->resolveStatus($order);
-            $order->timeline = $this->buildTimeline($order, $order->computed_status);
+            $key = $this->resolveStatusKey($order);
+            $order->status_key = $key;
+            $order->computed_status = $this->formatStatusLabel($key);
+            $order->timeline = $this->buildTimeline($order, $key);
             return $order;
         });
 
         if ($statusFilter !== 'all') {
-            $orders = $orders->filter(fn (Order $o) => $o->computed_status === $statusFilter)->values();
+            $orders = $orders->filter(fn (Order $o) => $o->status_key === $statusFilter)->values();
         }
 
         $selectedOrder = null;
@@ -142,9 +173,9 @@ class OrderMonitoringController extends Controller
 
         $summary = [
             'total'      => $orders->count(),
-            'lunas_siap' => $orders->whereIn('computed_status', ['Dibayar', 'Produk Disiapkan'])->count(),
-            'dikirim'    => $orders->where('computed_status', 'Sedang Dikirim')->count(),
-            'selesai'    => $orders->where('computed_status', 'Selesai')->count(),
+            'lunas_siap' => $orders->whereIn('status_key', ['dibayar', 'produk_disiapkan'])->count(),
+            'dikirim'    => $orders->where('status_key', 'sedang_dikirim')->count(),
+            'selesai'    => $orders->where('status_key', 'selesai')->count(),
         ];
 
         return view('admin.monitoring.index', compact(
@@ -163,8 +194,10 @@ class OrderMonitoringController extends Controller
         $order = Order::with(['user', 'pembeliDetail', 'payment', 'shipment', 'orderItems.product'])
             ->findOrFail($id);
 
-        $order->computed_status = $this->resolveStatus($order);
-        $order->timeline = $this->buildTimeline($order, $order->computed_status);
+        $key = $this->resolveStatusKey($order);
+        $order->status_key = $key;
+        $order->computed_status = $this->formatStatusLabel($key);
+        $order->timeline = $this->buildTimeline($order, $key);
 
         return response()->json([
             'order_number' => $order->order_number ?? '#ORD-' . $order->id_orders,

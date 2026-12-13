@@ -49,14 +49,14 @@
 
         <div class="md:col-span-3">
             <label for="status" class="block text-xs font-semibold text-[#013137] mb-1">Status Operasional</label>
-            <select id="status" name="status"
+            <select id="status" name="status" onchange="this.form.submit()"
                     class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#013137] focus:outline-none focus:border-[#215E68]">
                 <option value="all" {{ $statusFilter === 'all' ? 'selected' : '' }}>Semua Status</option>
-                <option value="Menunggu Pembayaran" {{ $statusFilter === 'Menunggu Pembayaran' ? 'selected' : '' }}>Menunggu Pembayaran</option>
-                <option value="Dibayar" {{ $statusFilter === 'Dibayar' ? 'selected' : '' }}>Dibayar</option>
-                <option value="Produk Disiapkan" {{ $statusFilter === 'Produk Disiapkan' ? 'selected' : '' }}>Produk Disiapkan</option>
-                <option value="Sedang Dikirim" {{ $statusFilter === 'Sedang Dikirim' ? 'selected' : '' }}>Sedang Dikirim</option>
-                <option value="Selesai" {{ $statusFilter === 'Selesai' ? 'selected' : '' }}>Selesai</option>
+                <option value="pending" {{ $statusFilter === 'pending' ? 'selected' : '' }}>Menunggu Pembayaran</option>
+                <option value="dibayar" {{ $statusFilter === 'dibayar' ? 'selected' : '' }}>Dibayar</option>
+                <option value="produk_disiapkan" {{ $statusFilter === 'produk_disiapkan' ? 'selected' : '' }}>Produk Disiapkan</option>
+                <option value="sedang_dikirim" {{ $statusFilter === 'sedang_dikirim' ? 'selected' : '' }}>Sedang Dikirim</option>
+                <option value="selesai" {{ $statusFilter === 'selesai' ? 'selected' : '' }}>Selesai</option>
             </select>
         </div>
 
