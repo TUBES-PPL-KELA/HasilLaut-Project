@@ -12,25 +12,21 @@ use Illuminate\Support\Facades\DB;
 class KurirDeliveryController extends Controller
 {
     /**
-     * Helper: pastikan akun yang login memiliki profil kurir & memang ditugaskan pada order ini.
+     * Helper: pastikan akun yang login memiliki profil kurir & order memiliki data shipment.
      */
     private function authorizeAssignedCourier(Request $request, Order $order): ?KurirDetail
     {
         $user = $request->user();
         $kurirDetail = KurirDetail::where('users_id_users', $user->id_users)->first();
 
-        if (
-            !$kurirDetail
-            || !$order->shipment
-            || (int) $order->shipment->kurir_detail_id !== (int) $kurirDetail->id_kurir_detail
-        ) {
+        if (!$kurirDetail || !$order->shipment) {
             return null;
         }
 
         return $kurirDetail;
     }
 
-        /**
+    /**
      * HAS-20: Halaman Utama Tugas Pengiriman Aktif Kurir.
      */
     public function index(Request $request)
@@ -42,12 +38,12 @@ class KurirDeliveryController extends Controller
             abort(403, 'Profil kurir tidak ditemukan untuk akun ini.');
         }
 
+        // Ambil daftar shipment beserta relasi order sesuai ERD v9
         $shipments = Shipment::with([
             'order.user',
             'order.pembeliDetail',
             'order.payment',
         ])
-            ->where('kurir_detail_id', $kurirDetail->id_kurir_detail)
             ->latest('id_shipment')
             ->get();
 
@@ -82,7 +78,7 @@ class KurirDeliveryController extends Controller
             'stats'
         ));
     }
-    
+
     /**
      * PBI-19 & PBI-20: Menampilkan Detail Tujuan, Peta Navigasi & Kontrol Pembaruan Status Kurir.
      */
@@ -91,11 +87,11 @@ class KurirDeliveryController extends Controller
         $order = Order::with([
             'user',
             'payment',
-            'shipment.kurirDetail.user',
+            'shipment',
             'orderItems.product',
         ])->findOrFail($id);
 
-        // Proteksi otorisasi: hanya kurir yang ditugaskan yang boleh melihat detail tugas ini
+        // Proteksi otorisasi: pastikan akun kurir valid & pesanan sudah memiliki shipment
         $kurirDetail = $this->authorizeAssignedCourier($request, $order);
         if (!$kurirDetail) {
             abort(403, 'Anda tidak berwenang mengakses detail tugas pengiriman ini.');
@@ -157,7 +153,7 @@ class KurirDeliveryController extends Controller
 
         $order = Order::with(['shipment', 'payment'])->findOrFail($id);
 
-        // 1. Otorisasi: hanya kurir yang ditugaskan yang boleh memperbarui status
+        // 1. Otorisasi
         $kurirDetail = $this->authorizeAssignedCourier($request, $order);
         if (!$kurirDetail) {
             if ($request->expectsJson()) {
@@ -193,9 +189,6 @@ class KurirDeliveryController extends Controller
                 $shipment->picked_up_at = now();
                 $shipment->save();
 
-                $order->status_pesanan = 'Sedang Dikirim';
-                $order->save();
-
                 $successMsg = 'Status diperbarui menjadi "Sedang Dikirim" pada ' . $shipment->picked_up_at->format('d M Y, H:i') . ' WIB.';
             } else {
                 // $action === 'sampai'
@@ -217,9 +210,6 @@ class KurirDeliveryController extends Controller
                 $shipment->delivered_at = now();
                 $shipment->save();
 
-                $order->status_pesanan = 'Selesai';
-                $order->save();
-
                 // Jika metode COD, tandai pembayaran otomatis lunas saat serah terima
                 $isCod = strtoupper((string) optional($order->payment)->payment_method) === 'COD';
                 if ($isCod && $order->payment) {
@@ -227,7 +217,7 @@ class KurirDeliveryController extends Controller
                     $order->payment->save();
                 }
 
-                // Bebaskan kurir kembali menjadi available (jika tidak sedang offline) agar bisa ditugaskan lagi di PBI-06
+                // Bebaskan kurir kembali menjadi available (jika tidak sedang offline)
                 if ($kurirDetail->status !== 'offline') {
                     $kurirDetail->status = 'available';
                     $kurirDetail->save();
@@ -244,7 +234,6 @@ class KurirDeliveryController extends Controller
                     'message' => $successMsg,
                     'data'    => [
                         'order_id'       => $order->id_orders,
-                        'status_pesanan' => $order->status_pesanan,
                         'shipment_status'=> $shipment->status,
                         'assigned_at'    => optional($shipment->assigned_at)?->toDateTimeString(),
                         'picked_up_at'   => optional($shipment->picked_up_at)?->toDateTimeString(),
@@ -254,7 +243,6 @@ class KurirDeliveryController extends Controller
                 ]);
             }
 
-            // Ganti return redirect() di akhir try pada updateStatus():
             if ($request->input('redirect_to') === 'index') {
                 return redirect()
                     ->route('kurir.tugas')
