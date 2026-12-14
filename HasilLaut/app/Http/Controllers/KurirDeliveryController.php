@@ -14,12 +14,16 @@ class KurirDeliveryController extends Controller
     /**
      * Helper: pastikan akun yang login memiliki profil kurir & order memiliki data shipment.
      */
-    private function authorizeAssignedCourier(Request $request, Order $order): ?KurirDetail
+        private function authorizeAssignedCourier(Request $request, Order $order): ?KurirDetail
     {
         $user = $request->user();
         $kurirDetail = KurirDetail::where('users_id_users', $user->id_users)->first();
 
         if (!$kurirDetail || !$order->shipment) {
+            return null;
+        }
+
+        if ((int) $order->shipment->kurir_detail_id !== (int) $kurirDetail->id_kurir_detail) {
             return null;
         }
 
@@ -44,6 +48,16 @@ class KurirDeliveryController extends Controller
             'order.pembeliDetail',
             'order.payment',
         ])
+            ->where('kurir_detail_id', $kurirDetail->id_kurir_detail)
+            ->whereHas('order', function ($q) {
+                $q->whereIn('status_pesanan', [
+                    'Produk Disiapkan',
+                    'produk_disiapkan',
+                    'Menunggu Kurir',
+                    'Sedang Dikirim',
+                    'Selesai',
+                ]);
+            })
             ->latest('id_shipment')
             ->get();
 

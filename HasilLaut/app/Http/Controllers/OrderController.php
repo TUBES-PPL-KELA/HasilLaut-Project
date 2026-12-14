@@ -31,7 +31,7 @@ class OrderController extends Controller
             'shipment.kurirDetail.user',
             'orderItems.product',
         ])
-            ->whereIn('status_pesanan', ['Produk Disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai'])
+                        ->whereIn('status_pesanan', ['Produk Disiapkan', 'produk_disiapkan', 'Menunggu Kurir', 'Sedang Dikirim', 'Selesai'])
             ->latest('id_orders');
 
         $allOrders = $ordersQuery->get();
@@ -39,7 +39,8 @@ class OrderController extends Controller
         // Hitung jumlah pesanan per tab
         $counts = [
             'ready' => $allOrders->filter(fn ($o) =>
-                $o->status_pesanan === 'Produk Disiapkan' && empty(optional($o->shipment)->kurir_detail_id)
+                in_array(strtolower((string) $o->status_pesanan), ['produk disiapkan', 'produk_disiapkan'], true)
+                && empty(optional($o->shipment)->kurir_detail_id)
             )->count(),
             'assigned' => $allOrders->filter(fn ($o) =>
                 in_array($o->status_pesanan, ['Menunggu Kurir', 'Sedang Dikirim'], true)
@@ -54,7 +55,8 @@ class OrderController extends Controller
 
         $orders = match ($activeTab) {
             'ready' => $allOrders->filter(fn ($o) =>
-                $o->status_pesanan === 'Produk Disiapkan' && empty(optional($o->shipment)->kurir_detail_id)
+                in_array(strtolower((string) $o->status_pesanan), ['produk disiapkan', 'produk_disiapkan'], true)
+                && empty(optional($o->shipment)->kurir_detail_id)
             )->values(),
             'assigned' => $allOrders->filter(fn ($o) =>
                 in_array($o->status_pesanan, ['Menunggu Kurir', 'Sedang Dikirim'], true)
