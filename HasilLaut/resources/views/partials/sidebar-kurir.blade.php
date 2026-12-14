@@ -1,10 +1,10 @@
-{{-- Backdrop Mobile --}}
+{{-- Backdrop Mobile (< md) --}}
 <div id="kurirSidebarBackdrop"
      onclick="toggleKurirSidebar(false)"
-     class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden"></div>
+     class="fixed inset-0 bg-slate-900/50 z-30 hidden md:hidden"></div>
 
 <aside id="kurirSidebar"
-       class="w-64 h-screen bg-white border-r border-slate-200 flex flex-col justify-between fixed top-0 left-0 z-40 -translate-x-full lg:translate-x-0 transition-transform duration-200">
+       class="w-64 h-screen bg-white border-r border-slate-200 flex flex-col justify-between fixed top-0 left-0 z-40 -translate-x-full md:translate-x-0 transition-transform duration-200">
     <div>
         {{-- Logo HasilLaut + Tombol Tutup Mobile --}}
         <div class="flex items-center justify-between px-4 h-20 border-b border-slate-100">
@@ -17,7 +17,7 @@
             <button type="button"
                     onclick="toggleKurirSidebar(false)"
                     aria-label="Tutup Menu"
-                    class="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100">
+                    class="md:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100">
                 <i class="bi bi-x-lg text-base"></i>
             </button>
         </div>
@@ -70,7 +70,11 @@
         const backdrop = document.getElementById('kurirSidebarBackdrop');
         if (!sidebar || !backdrop) return;
 
-        if (open) {
+        const shouldOpen = typeof open === 'boolean'
+            ? open
+            : sidebar.classList.contains('-translate-x-full');
+
+        if (shouldOpen) {
             sidebar.classList.remove('-translate-x-full');
             backdrop.classList.remove('hidden');
         } else {

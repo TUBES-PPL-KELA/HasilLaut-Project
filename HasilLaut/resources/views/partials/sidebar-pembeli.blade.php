@@ -10,8 +10,11 @@
             ->implode('')
         : 'TM';
 
-    $navCart = $user ? \App\Models\Cart::where('users_id_users', $user->id_users)->first() : null;
-    $sidebarCartCount = $navCart ? (int) $navCart->cartItems()->sum('quantity') : 0;
+    $ordersUrl = \Illuminate\Support\Facades\Route::has('buyer.orders.index')
+        ? route('buyer.orders.index')
+        : url('/pesanan-saya');
+
+    $isOrdersActive = request()->routeIs('buyer.orders.*') || request()->is('pesanan-saya*');
 @endphp
 
 <!-- Backdrop Overlay Khusus Mobile (< lg) -->
@@ -63,18 +66,13 @@
                     <span>Ulasan</span>
                 </a>
 
-                <!-- Keranjang / Pesanan Saya Sesuai Figma -->
-                <a href="{{ route('pembeli.cart') }}"
-                   class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition-all {{ request()->routeIs('pembeli.cart*') || request()->routeIs('pembeli.checkout*') ? 'bg-[#013137] text-white font-bold shadow-sm' : 'text-slate-600 hover:bg-[#C1D9DE]/30 hover:text-[#013137] font-medium' }}">
+                <!-- Pesanan Saya (Status & Lacak Pengiriman) -->
+                <a href="{{ $ordersUrl }}"
+                   class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition-all {{ $isOrdersActive ? 'bg-[#013137] text-white font-bold shadow-sm' : 'text-slate-600 hover:bg-[#C1D9DE]/30 hover:text-[#013137] font-medium' }}">
                     <span class="flex items-center gap-3">
-                        <i class="bi bi-receipt text-base {{ request()->routeIs('pembeli.cart*') || request()->routeIs('pembeli.checkout*') ? 'text-[#C1D9DE]' : 'text-[#5C9396]' }}"></i>
+                        <i class="bi bi-receipt text-base {{ $isOrdersActive ? 'text-[#C1D9DE]' : 'text-[#5C9396]' }}"></i>
                         <span>Pesanan Saya</span>
                     </span>
-                    @if($sidebarCartCount > 0)
-                        <span class="rounded-full px-2 py-0.5 text-[10px] font-extrabold {{ request()->routeIs('pembeli.cart*') ? 'bg-[#5C9396] text-white' : 'bg-[#C1D9DE]/60 text-[#013137]' }}">
-                            {{ $sidebarCartCount }}
-                        </span>
-                    @endif
                 </a>
 
                 <!-- Pengaturan -->

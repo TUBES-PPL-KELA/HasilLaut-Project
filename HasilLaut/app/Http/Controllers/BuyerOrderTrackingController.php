@@ -17,7 +17,7 @@ class BuyerOrderTrackingController extends Controller
             $status = $request->payment_status;
             $query->where(function ($q) use ($status) {
                 $q->where('status_pesanan', $status)
-                  ->orWhereHas('payment', fn($pq) => $pq->where('status', $status));
+                    ->orWhereHas('payment', fn ($pq) => $pq->where('status', $status));
             });
         }
 
@@ -47,14 +47,16 @@ class BuyerOrderTrackingController extends Controller
             ->where('users_id_users', Auth::id())
             ->findOrFail($id_orders);
 
+        $shipment = $order->shipment;
+
         return response()->json([
-            'status' => $order->shipment->status ?? 'pending',
-            'kurir_latitude' => (float) $order->kurir_latitude,
-            'kurir_longitude' => (float) $order->kurir_longitude,
-            'delivery_latitude' => (float) ($order->pembeliDetail->latitude ?? -7.6845),
+            'status'             => $shipment?->status ?? 'pending',
+            'kurir_latitude'     => (float) $order->kurir_latitude,
+            'kurir_longitude'    => (float) $order->kurir_longitude,
+            'delivery_latitude'  => (float) ($order->pembeliDetail->latitude ?? -7.6845),
             'delivery_longitude' => (float) ($order->pembeliDetail->longitude ?? 108.6500),
-            'delivered_at' => $order->shipment->delivered_at?->format('d M Y, H:i'),
-            'proof_image' => $order->shipment->image ? asset('storage/' . $order->shipment->image) : null,
+            'delivered_at'       => $shipment?->delivered_at?->format('d M Y, H:i'),
+            'proof_image'        => $shipment?->image ? asset('storage/' . $shipment->image) : null,
         ]);
     }
 }

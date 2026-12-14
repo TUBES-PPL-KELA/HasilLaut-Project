@@ -14,7 +14,7 @@ class KurirDeliveryController extends Controller
     /**
      * Helper: pastikan akun yang login memiliki profil kurir & order memiliki data shipment.
      */
-        private function authorizeAssignedCourier(Request $request, Order $order): ?KurirDetail
+    private function authorizeAssignedCourier(Request $request, Order $order): ?KurirDetail
     {
         $user = $request->user();
         $kurirDetail = KurirDetail::where('users_id_users', $user->id_users)->first();
@@ -28,6 +28,35 @@ class KurirDeliveryController extends Controller
         }
 
         return $kurirDetail;
+    }
+
+    /**
+     * Normalisasi nomor telepon ke format internasional WhatsApp (628xxx) tanpa karakter non-digit.
+     * Mengembalikan null jika kosong atau tidak memenuhi format nomor seluler valid.
+     */
+    private function normalizeWhatsappPhone(?string $rawPhone): ?string
+    {
+        if ($rawPhone === null) {
+            return null;
+        }
+
+        $digits = preg_replace('/[^0-9]/', '', trim($rawPhone));
+
+        if ($digits === null || $digits === '') {
+            return null;
+        }
+
+        if (str_starts_with($digits, '0')) {
+            $digits = '62' . substr($digits, 1);
+        } elseif (str_starts_with($digits, '8')) {
+            $digits = '62' . $digits;
+        }
+
+        if (!preg_match('/^628[1-9][0-9]{7,11}$/', $digits)) {
+            return null;
+        }
+
+        return $digits;
     }
 
     /**
@@ -94,7 +123,7 @@ class KurirDeliveryController extends Controller
     }
 
     /**
-     * PBI-19 & PBI-20: Menampilkan Detail Tujuan, Peta Navigasi & Kontrol Pembaruan Status Kurir.
+     * PBI-19, PBI-20 & PBI-21: Menampilkan Detail Tujuan, Peta Navigasi, Akses WA & Kontrol Status.
      */
     public function show(Request $request, $id)
     {
@@ -124,16 +153,26 @@ class KurirDeliveryController extends Controller
         $destLat = (float) ($pembeliDetail->latitude ?? -7.685134);
         $destLng = (float) ($pembeliDetail->longitude ?? 108.654099);
 
-        // Normalisasi nomor HP penerima ke format WhatsApp (628xxx)
-        $rawPhone = $pembeliDetail->phone_number ?? '081234567890';
-        $cleanPhone = preg_replace('/[^0-9]/', '', $rawPhone);
-        if (str_starts_with($cleanPhone, '0')) {
-            $waPhone = '62' . substr($cleanPhone, 1);
-        } elseif (str_starts_with($cleanPhone, '62')) {
-            $waPhone = $cleanPhone;
-        } else {
-            $waPhone = '62' . $cleanPhone;
+        // Ambil nomor telepon pembeli tanpa fallback dummy
+        $rawPhone = $pembeliDetail->phone_number
+            ?? optional($order->user)->phone_number
+            ?? null;
+
+        $waPhone = $this->normalizeWhatsappPhone($rawPhone);
+        $isPhoneValid = !is_null($waPhone);
+        $canContactWa = $isPhoneValid && in_array($shipment->status, ['assigned', 'picked_up'], true);
+
+        $waUrl = null;
+        if ($canContactWa) {
+            $courierName = optional($request->user())->name ?? 'Kurir HasilLaut';
+            $orderNumber = $order->order_number ?? ('#' . $order->id_orders);
+            $message = "Halo Kak, saya {$courierName} (Kurir HasilLaut) sedang mengantarkan pesanan {$orderNumber}.";
+            $waUrl = 'https://wa.me/' . $waPhone . '?text=' . rawurlencode($message);
         }
+
+        // Opsi panggilan telepon reguler bila nomor tidak valid di WA namun berisi digit
+        $telDigits = $rawPhone ? preg_replace('/[^0-9+]/', '', trim($rawPhone)) : '';
+        $telUrl = $telDigits !== '' ? 'tel:' . $telDigits : null;
 
         $googleMapsUrl = "https://www.google.com/maps/dir/?api=1&origin={$hubLocation['lat']},{$hubLocation['lng']}&destination={$destLat},{$destLng}&travelmode=driving";
 
@@ -144,7 +183,12 @@ class KurirDeliveryController extends Controller
             'hubLocation',
             'destLat',
             'destLng',
+            'rawPhone',
             'waPhone',
+            'isPhoneValid',
+            'canContactWa',
+            'waUrl',
+            'telUrl',
             'googleMapsUrl'
         ));
     }
@@ -256,13 +300,13 @@ class KurirDeliveryController extends Controller
                     'status'  => 'success',
                     'message' => $successMsg,
                     'data'    => [
-                        'order_id'       => $order->id_orders,
-                        'order_status'   => $order->status_pesanan,
-                        'shipment_status'=> $shipment->status,
-                        'assigned_at'    => optional($shipment->assigned_at)?->toDateTimeString(),
-                        'picked_up_at'   => optional($shipment->picked_up_at)?->toDateTimeString(),
-                        'delivered_at'   => optional($shipment->delivered_at)?->toDateTimeString(),
-                        'proof_image'    => $shipment->image ? asset('storage/' . $shipment->image) : null,
+                        'order_id'        => $order->id_orders,
+                        'order_status'    => $order->status_pesanan,
+                        'shipment_status' => $shipment->status,
+                        'assigned_at'     => optional($shipment->assigned_at)?->toDateTimeString(),
+                        'picked_up_at'    => optional($shipment->picked_up_at)?->toDateTimeString(),
+                        'delivered_at'    => optional($shipment->delivered_at)?->toDateTimeString(),
+                        'proof_image'     => $shipment->image ? asset('storage/' . $shipment->image) : null,
                     ],
                 ]);
             }
