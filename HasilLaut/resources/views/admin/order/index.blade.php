@@ -150,6 +150,7 @@
                                     $isSelected = isset($selectedOrder) && $selectedOrder && (int) $selectedOrder->id_orders === (int) $order->id_orders;
                                     $shipmentStatus = optional($order->shipment)->status;
                                     $assignedAt = optional($order->shipment)->assigned_at;
+                                    $hasAssignedCourierRow = !empty(optional($order->shipment)->kurir_detail_id);
 
                                     if ($order->status_pesanan === 'Selesai' || $shipmentStatus === 'delivered') {
                                         $opLabel = 'Selesai';
@@ -159,7 +160,7 @@
                                         $opLabel = 'Sedang Dikirim';
                                         $opClass = 'bg-purple-50 text-purple-700 border-purple-200';
                                         $opIcon = '🚚';
-                                    } elseif ($order->status_pesanan === 'Menunggu Kurir' || ($shipmentStatus === 'assigned' && !is_null($assignedAt))) {
+                                    } elseif ($order->status_pesanan === 'Menunggu Kurir' || ($shipmentStatus === 'assigned' && $hasAssignedCourierRow)) {
                                         $opLabel = 'Menunggu Kurir';
                                         $opClass = 'bg-amber-50 text-amber-700 border-amber-200';
                                         $opIcon = '⏳';
@@ -257,7 +258,7 @@
                                     <td class="py-4 px-5 align-top text-right">
                                         @if($shipmentStatus === 'delivered')
                                             <span class="text-xs font-semibold text-emerald-600">Transaksi Sukses</span>
-                                        @elseif($shipmentStatus === 'picked_up' || ($shipmentStatus === 'assigned' && !is_null($assignedAt)))
+                                        @elseif($shipmentStatus === 'picked_up' || ($shipmentStatus === 'assigned' && $hasAssignedCourierRow))
                                             <div class="flex flex-col items-end gap-0.5">
                                                 <span class="text-xs font-semibold text-slate-700">
                                                     Kurir: {{ $assignedCourierName ?? 'Belum ditetapkan' }} (On Duty)

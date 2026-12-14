@@ -148,6 +148,7 @@ class OrderPackingController extends Controller
         $isPaid = $this->isPaidOrder($order);
         $canPrepare = $this->canBePrepared($order);
         $isAlreadyPacked = $this->isPackedStatus($order->computed_status);
+        $canPrepare = $isPaid || $isCod;
         $totalWeight = $order->orderItems->sum('quantity');
         $buyerNote = $this->extractBuyerNote($order);
 
@@ -157,6 +158,7 @@ class OrderPackingController extends Controller
             'isPaid',
             'canPrepare',
             'isAlreadyPacked',
+            'canPrepare',
             'totalWeight',
             'buyerNote'
         ));
