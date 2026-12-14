@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class Order extends Model
 {
@@ -52,5 +54,24 @@ class Order extends Model
     public function shipment()
     {
         return $this->hasOne(Shipment::class, 'orders_id_orders', 'id_orders');
+    }
+
+    public function syncStatus(string $statusPesanan, string $status): void
+    {
+        $updates = [];
+
+        if (Schema::hasColumn('orders', 'status_pesanan')) {
+            $updates['status_pesanan'] = $statusPesanan;
+        }
+
+        if (Schema::hasColumn('orders', 'status')) {
+            $updates['status'] = $status;
+        }
+
+        if (!empty($updates)) {
+            DB::table('orders')
+                ->where('id_orders', $this->id_orders)
+                ->update($updates);
+        }
     }
 }

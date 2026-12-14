@@ -195,7 +195,7 @@
                                     Ambil / Unggah Foto Bukti Terima (PoD)
                                 </span>
                                 <span class="block text-[11px] text-slate-400 mt-0.5">
-                                    Opsional • Buka kamera belakang di HP (JPG/PNG, maks 2 MB)
+                                    Wajib dilampirkan • Buka kamera belakang di HP (JPG/PNG, maks 2 MB)
                                 </span>
                                 <input type="file"
                                        id="pod_photo"
