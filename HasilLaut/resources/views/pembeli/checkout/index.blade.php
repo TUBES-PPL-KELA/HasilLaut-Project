@@ -217,11 +217,10 @@
 <script>
     document.getElementById('pay-button').addEventListener('click', async function(e) {
         e.preventDefault();
-        
+
         const payButton = this;
         const originalText = payButton.innerHTML;
 
-        // Ubah tampilan tombol saat loading
         payButton.innerHTML = '<i class="bi bi-hourglass-split me-2"></i> Memproses...';
         payButton.disabled = true;
 
@@ -229,7 +228,6 @@
         const formData = new FormData(form);
 
         try {
-            // Minta Snap Token ke CheckoutController@store
             const response = await fetch("{{ route('pembeli.checkout.store') }}", {
                 method: 'POST',
                 headers: {
@@ -240,22 +238,22 @@
             });
 
             const data = await response.json();
+            const targetUrl = data.redirect || (data.order_id ? `/pesanan-saya/${data.order_id}` : '/pesanan-saya');
 
             if (response.ok && data.cod) {
-                alert('Pesanan COD berhasil dibuat. Bayar tunai ke kurir saat ikan tiba.');
-                window.location.href = data.redirect;
+                window.location.href = targetUrl;
                 return;
             }
+
             if (response.ok && data.snap_token) {
-                // Panggil pop-up Midtrans
                 window.snap.pay(data.snap_token, {
                     onSuccess: function(result) {
                         console.log('Pembayaran Sukses!', result);
-                        window.location.href = "/pesanan/status"; 
+                        window.location.href = targetUrl;
                     },
                     onPending: function(result) {
                         console.log('Menunggu Pembayaran!', result);
-                        window.location.href = "/pesanan/status"; 
+                        window.location.href = targetUrl;
                     },
                     onError: function(result) {
                         console.log('Pembayaran Gagal!', result);
@@ -265,8 +263,7 @@
                     },
                     onClose: function() {
                         console.log('Pop-up ditutup pelanggan');
-                        alert('Anda menutup jendela pembayaran. Pesanan tersimpan di menu Riwayat.');
-                        window.location.href = "/pesanan/status";
+                        window.location.href = targetUrl;
                     }
                 });
             } else {
