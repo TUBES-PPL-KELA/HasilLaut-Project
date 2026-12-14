@@ -1,5 +1,4 @@
 @extends('layouts.admin')
-
 @section('title', 'Detail & Pengemasan ' . ($order->order_number ?? '') . ' - HasilLaut')
 
 @section('content')
@@ -22,8 +21,8 @@
                     <h1 class="text-xl lg:text-2xl font-bold text-[#013137]">
                         Detail & Pengemasan {{ $order->order_number ?? '#ORD-' . $order->id_orders }}
                     </h1>
-                    <span class="px-3 py-1 rounded-full text-xs font-bold {{ $isAlreadyPacked ? 'bg-[#215E68] text-white' : ($order->computed_status === 'Dibayar' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800') }}">
-                        {{ $order->computed_status }}
+                    <span class="px-3 py-1 rounded-full text-xs font-bold {{ $isAlreadyPacked ? 'bg-[#215E68] text-white' : ($order->computed_status === 'Dibayar' ? 'bg-emerald-100 text-emerald-800' : ($isCod ? 'bg-sky-100 text-[#215E68]' : 'bg-amber-100 text-amber-800')) }}">
+                        {{ ($isCod && !$isPaid && !$isAlreadyPacked) ? 'COD (Siap Dikemas)' : $order->computed_status }}
                     </span>
                 </div>
                 <p class="text-xs text-slate-500 mt-0.5">Dibuat pada {{ \Carbon\Carbon::parse($order->created_at)->format('d M Y, H:i') }} WIB • Hub Pangandaran</p>
@@ -56,8 +55,18 @@
         </div>
     @endif
 
-    {{-- Peringatan TC-PBI05-003 jika belum dibayar / Pending --}}
-    @if(!$isPaid)
+    {{-- Info COD vs Peringatan TC-PBI05-003 jika non-COD belum dibayar / Pending --}}
+    @if($isCod && !$isPaid && !$isAlreadyPacked)
+        <div class="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex items-start gap-3">
+            <span class="text-[#215E68] font-bold text-lg leading-none">i</span>
+            <div>
+                <h3 class="text-sm font-bold text-[#013137]">Pesanan COD (Bayar di Tempat)</h3>
+                <p class="text-xs text-[#215E68] mt-1">
+                    Pembayaran dilakukan saat pesanan tiba di tujuan. Silakan lengkapi checklist rantai dingin dan klik "Tandai Produk Disiapkan" agar pesanan dapat diantar.
+                </p>
+            </div>
+        </div>
+    @elseif(!$canPrepare)
         <div class="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex items-start gap-3">
             <span class="text-amber-600 font-bold text-lg leading-none">!</span>
             <div>
@@ -161,8 +170,8 @@
                     <p class="text-xs text-slate-500 mt-1">
                         Metode: {{ strtoupper($order->payment->payment_method ?? 'Payment Gateway') }} • {{ $order->payment->payment_gateway_inv_id ?? '-' }}
                     </p>
-                    <span class="inline-block mt-2 px-3 py-1 rounded-lg text-xs font-bold {{ $isPaid ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200' }}">
-                        {{ $isPaid ? 'Dibayar' : 'Pending' }}
+                    <span class="inline-block mt-2 px-3 py-1 rounded-lg text-xs font-bold {{ $isPaid ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : ($isCod ? 'bg-sky-50 text-[#215E68] border border-sky-200' : 'bg-amber-50 text-amber-800 border border-amber-200') }}">
+                        {{ $isPaid ? 'Dibayar' : ($isCod ? 'COD (Bayar di Tempat)' : 'Pending') }}
                     </span>
                 </div>
             </div>
@@ -194,7 +203,7 @@
                             <label class="flex items-start gap-3 p-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] hover:border-[#215E68]/40 cursor-pointer transition">
                                 <input type="checkbox" name="checklist[]" value="{{ $key }}"
                                        {{ $isAlreadyPacked ? 'checked disabled' : '' }}
-                                       {{ !$isPaid ? 'disabled' : '' }}
+                                       {{ !$canPrepare ? 'disabled' : '' }}
                                        class="mt-0.5 w-4 h-4 rounded text-[#215E68] focus:ring-[#215E68]">
                                 <span class="text-xs font-medium text-[#013137] leading-relaxed">{{ $label }}</span>
                             </label>
@@ -206,7 +215,7 @@
                             Catatan Pengemasan Gudang (Opsional)
                         </label>
                         <textarea id="packing_note" name="packing_note" rows="2"
-                                  {{ (!$isPaid || $isAlreadyPacked) ? 'disabled' : '' }}
+                                  {{ (!$canPrepare || $isAlreadyPacked) ? 'disabled' : '' }}
                                   placeholder="Contoh: Tambahan ice pack untuk pengiriman jarak jauh..."
                                   class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-[#013137] focus:outline-none focus:border-[#215E68] disabled:bg-slate-100"></textarea>
                     </div>
@@ -218,9 +227,9 @@
                         </div>
                     @else
                         <button type="submit" id="btnTandaiDisiapkan"
-                                {{ !$isPaid ? 'disabled' : '' }}
+                                {{ !$canPrepare ? 'disabled' : '' }}
                                 class="w-full py-3.5 px-4 rounded-xl text-sm font-bold text-white transition shadow-sm flex items-center justify-center gap-2
-                                {{ $isPaid ? 'bg-[#215E68] hover:bg-[#013137] cursor-pointer' : 'bg-slate-300 text-slate-500 cursor-not-allowed' }}">
+                                {{ $canPrepare ? 'bg-[#215E68] hover:bg-[#013137] cursor-pointer' : 'bg-slate-300 text-slate-500 cursor-not-allowed' }}">
                             Tandai Produk Disiapkan
                         </button>
                     @endif
