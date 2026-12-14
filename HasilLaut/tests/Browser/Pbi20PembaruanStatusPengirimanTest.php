@@ -418,7 +418,7 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
 
             $browser->visit('/kurir/tugas-pengiriman/' . $order->id_orders)
                 ->waitFor('#konfirmasi-serah-terima', 5)
-                ->press('2. Konfirmasi "Pesanan Sudah Sampai"')
+                ->press('2. Konfirmasi "Pesanan Telah Sampai"')
                 ->waitForText('Foto bukti serah terima (PoD) wajib dilampirkan', 10)
                 ->assertPathIs('/kurir/tugas-pengiriman/' . $order->id_orders);
         });
