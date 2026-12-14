@@ -142,10 +142,13 @@ class KurirDeliveryController extends Controller
     {
         $request->validate([
             'action_status' => 'required|in:dikirim,sampai',
-            'pod_photo'     => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'pod_photo'     => $request->input('action_status') === 'sampai'
+                ? 'required|image|mimes:jpg,jpeg,png|max:2048'
+                : 'nullable|image|mimes:jpg,jpeg,png|max:2048',
         ], [
             'action_status.required' => 'Aksi perubahan status wajib dipilih.',
             'action_status.in'       => 'Status pengiriman yang diminta tidak valid.',
+            'pod_photo.required'     => 'Foto bukti serah terima (PoD) wajib dilampirkan saat konfirmasi pesanan telah sampai.',
             'pod_photo.image'        => 'Bukti serah terima harus berupa file gambar.',
             'pod_photo.mimes'        => 'Format foto bukti serah terima harus JPG, JPEG, atau PNG.',
             'pod_photo.max'          => 'Ukuran foto bukti serah terima maksimal 2 MB.',
@@ -189,6 +192,9 @@ class KurirDeliveryController extends Controller
                 $shipment->picked_up_at = now();
                 $shipment->save();
 
+                $order->status_pesanan = 'Sedang Dikirim';
+                $order->save();
+
                 $successMsg = 'Status diperbarui menjadi "Sedang Dikirim" pada ' . $shipment->picked_up_at->format('d M Y, H:i') . ' WIB.';
             } else {
                 // $action === 'sampai'
@@ -209,6 +215,9 @@ class KurirDeliveryController extends Controller
                 $shipment->status = 'delivered';
                 $shipment->delivered_at = now();
                 $shipment->save();
+
+                $order->status_pesanan = 'Selesai';
+                $order->save();
 
                 // Jika metode COD, tandai pembayaran otomatis lunas saat serah terima
                 $isCod = strtoupper((string) optional($order->payment)->payment_method) === 'COD';
@@ -234,6 +243,7 @@ class KurirDeliveryController extends Controller
                     'message' => $successMsg,
                     'data'    => [
                         'order_id'       => $order->id_orders,
+                        'order_status'   => $order->status_pesanan,
                         'shipment_status'=> $shipment->status,
                         'assigned_at'    => optional($shipment->assigned_at)?->toDateTimeString(),
                         'picked_up_at'   => optional($shipment->picked_up_at)?->toDateTimeString(),

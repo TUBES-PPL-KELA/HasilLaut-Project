@@ -5,6 +5,7 @@ namespace Tests\Browser;
 use App\Models\KurirDetail;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Shipment;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -27,6 +28,9 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
 
     /** @var array<int> */
     private array $createdPaymentIds = [];
+
+    /** @var array<int> */
+    private array $createdShipmentIds = [];
 
     /** @var array<array{id_kurir_detail: int, status: string}> */
     private array $originalAvailableCouriers = [];
@@ -88,6 +92,10 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
             DB::table('orders')->whereIn('id_orders', $orderIds)->delete();
         }
 
+        if (!empty($this->createdShipmentIds)) {
+            DB::table('shipment')->whereIn('id_shipment', $this->createdShipmentIds)->delete();
+        }
+
         if (!empty($this->createdPaymentIds)) {
             DB::table('payments')->whereIn('id_payments', $this->createdPaymentIds)->delete();
         }
@@ -111,6 +119,7 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
         $this->createdKurirDetailIds = [];
         $this->createdOrderIds = [];
         $this->createdPaymentIds = [];
+        $this->createdShipmentIds = [];
     }
 
     private function createDummyUser(string $role, string $suffix, string $plainPassword = 'password123'): User
@@ -148,7 +157,7 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
         string $suffix,
         string $paymentMethod,
         string $paymentStatus,
-        string $orderStatus = 'Menunggu Konfirmasi'
+        string $orderStatus = 'Produk Disiapkan'
     ): Order {
         $order = new Order();
         $order->order_number = self::PREFIX . 'ORD-' . $suffix;
@@ -175,6 +184,23 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
         return $order;
     }
 
+    private function loginAsAdmin(Browser $browser, User $admin, string $plainPassword): void
+    {
+        $browser->driver->manage()->deleteAllCookies();
+
+        $browser->visit('/login')
+            ->waitFor('input[name="username"]', 5)
+            ->type('username', $admin->username)
+            ->type('password', $plainPassword)
+            ->press('button[type="submit"]')
+            ->waitForLocation('/admin/dashboard', 10);
+    }
+
+    /**
+     * TC-01 (Positif):
+     * Admin menugaskan kurir 'available' melalui halaman /admin/penugasan-kurir
+     * untuk pesanan berstatus 'Produk Disiapkan'.
+     */
     public function testTc01AdminAssignsAvailableCourierViaBrowser(): void
     {
         $plainPassword = 'password123';
@@ -183,27 +209,19 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
         $courier = $this->createDummyCourier('available', '01');
         $courierUser = User::findOrFail($courier->users_id_users);
 
-        $order = $this->createDummyOrderWithPayment($pembeli, 'PAID-01', 'QRIS', 'paid');
+        $order = $this->createDummyOrderWithPayment($pembeli, 'PAID-01', 'QRIS', 'paid', 'Produk Disiapkan');
 
         $this->browse(function (Browser $browser) use ($admin, $plainPassword, $order, $courier, $courierUser) {
-            $browser->driver->manage()->deleteAllCookies();
+            $this->loginAsAdmin($browser, $admin, $plainPassword);
 
-            $browser->visit('/login')
-                ->waitFor('input[name="username"]', 5)
-                ->type('username', $admin->username)
-                ->type('password', $plainPassword)
-                ->press('button[type="submit"]')
-                ->waitForLocation('/admin/pesanan-masuk', 10);
-
-            $browser->visit('/admin/pesanan-masuk?tab=all&selected=' . $order->id_orders)
-                ->waitFor('#operational_stage', 5)
+            $browser->visit('/admin/penugasan-kurir?tab=all&selected=' . $order->id_orders)
+                ->waitFor('#kurir_detail_id', 5)
                 ->assertSee($order->order_number)
-                ->select('#operational_stage', 'assigned')
                 ->select('#kurir_detail_id', (string) $courier->id_kurir_detail)
-                ->press('Simpan & Serahkan ke Kurir')
-                ->waitForText('berhasil diperbarui', 10);
+                ->press('Tugaskan Kurir')
+                ->waitForText('berhasil ditugaskan', 10);
 
-            $browser->assertSee("Operasional pesanan {$order->order_number} berhasil diperbarui")
+            $browser->assertSee("Kurir {$courierUser->name} berhasil ditugaskan untuk pesanan {$order->order_number}.")
                 ->assertSee("Kurir: {$courierUser->name} (On Duty)");
         });
 
@@ -219,13 +237,17 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
         ]);
     }
 
+    /**
+     * TC-02 (Negatif):
+     * Jika tidak ada kurir berstatus 'available', muncul peringatan dan dropdown kurir nonaktif (disabled).
+     */
     public function testTc02AllCouriersBusyShowsWarningAndDisablesDropdown(): void
     {
         $plainPassword = 'password123';
         $admin = $this->createDummyUser('admin', '02', $plainPassword);
         $pembeli = $this->createDummyUser('pembeli', '02');
         $busyCourier = $this->createDummyCourier('busy', '02');
-        $order = $this->createDummyOrderWithPayment($pembeli, 'COD-02', 'COD', 'pending');
+        $order = $this->createDummyOrderWithPayment($pembeli, 'COD-02', 'COD', 'pending', 'Produk Disiapkan');
 
         $existingAvailables = DB::table('kurir_detail')
             ->where('status', 'available')
@@ -243,24 +265,59 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
             ->update(['status' => 'busy']);
 
         $this->browse(function (Browser $browser) use ($admin, $plainPassword, $order) {
-            $browser->driver->manage()->deleteAllCookies();
+            $this->loginAsAdmin($browser, $admin, $plainPassword);
 
-            $browser->visit('/login')
-                ->waitFor('input[name="username"]', 5)
-                ->type('username', $admin->username)
-                ->type('password', $plainPassword)
-                ->press('button[type="submit"]')
-                ->waitForLocation('/admin/pesanan-masuk', 10);
-
-            $browser->visit('/admin/pesanan-masuk?tab=all&selected=' . $order->id_orders)
+            $browser->visit('/admin/penugasan-kurir?tab=all&selected=' . $order->id_orders)
                 ->waitFor('#kurir_detail_id', 5)
                 ->assertSee($order->order_number)
-                ->assertSee('Semua kurir internal sedang bertugas di jalan')
+                ->assertSee('Semua kurir internal sedang bertugas atau offline')
                 ->assertSee('-- Tidak ada kurir tersedia saat ini --')
                 ->assertDisabled('#kurir_detail_id');
         });
 
         $busyCourier->refresh();
         $this->assertSame('busy', $busyCourier->status);
+    }
+
+    /**
+     * TC-03 (Positif):
+     * Admin membatalkan penugasan kurir yang belum diambil (assigned) melalui tombol "Batalkan Penugasan" ->
+     * pesanan kembali ke status 'Produk Disiapkan' dan kurir kembali 'available'.
+     */
+    public function testTc03AdminCancelsCourierAssignmentViaBrowser(): void
+    {
+        $plainPassword = 'password123';
+        $admin = $this->createDummyUser('admin', '03', $plainPassword);
+        $pembeli = $this->createDummyUser('pembeli', '03');
+        $courier = $this->createDummyCourier('busy', '03');
+
+        $order = $this->createDummyOrderWithPayment($pembeli, 'CANCEL-03', 'QRIS', 'paid', 'Menunggu Kurir');
+        $shipment = Shipment::create([
+            'status' => 'assigned',
+            'assigned_at' => now()->subMinutes(5),
+            'orders_id_orders' => $order->id_orders,
+            'kurir_detail_id' => $courier->id_kurir_detail,
+        ]);
+        $this->createdShipmentIds[] = $shipment->id_shipment;
+
+        $this->browse(function (Browser $browser) use ($admin, $plainPassword, $order) {
+            $this->loginAsAdmin($browser, $admin, $plainPassword);
+
+            $browser->visit('/admin/penugasan-kurir?tab=assigned&selected=' . $order->id_orders)
+                ->waitFor('#kurir_detail_id', 5)
+                ->assertSee($order->order_number)
+                ->press('Batalkan Penugasan')
+                ->acceptDialog()
+                ->waitForText('Penugasan kurir berhasil dibatalkan', 10);
+        });
+
+        $courier->refresh();
+        $order->refresh();
+        $shipment->refresh();
+
+        $this->assertSame('available', $courier->status);
+        $this->assertSame('Produk Disiapkan', $order->status_pesanan);
+        $this->assertNull($shipment->kurir_detail_id);
+        $this->assertNull($shipment->assigned_at);
     }
 }
