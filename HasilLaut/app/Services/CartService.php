@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\DataTransferObjects\Coordinate;
+use App\Models\Cart;
 use App\Models\Product;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -44,7 +45,6 @@ class CartService
         $product = Product::findOrFail($productId);
         $this->validateStock($product, $quantity);
 
-        // Sesuaikan query/upsert dengan struktur tabel cart / cart_items di project kamu
         $existingQty = $this->getCurrentItemQuantity($userId, $productId);
         $this->validateStock($product, $existingQty + $quantity);
 
@@ -113,27 +113,58 @@ class CartService
 
     private function fetchCartItems(int $userId, string $query): Collection
     {
-        // Sesuaikan dengan relasi/model keranjang pada kode eksisting
-        return collect();
+        $cart = Cart::where('users_id_users', $userId)->first();
+
+        if (!$cart) {
+            return collect();
+        }
+
+        return $cart->cartItems()
+            ->with('product')
+            ->when($query !== '', function ($q) use ($query) {
+                $q->whereHas('product', fn ($pq) => $pq->where('name', 'like', "%{$query}%"));
+            })
+            ->get();
     }
 
     private function getCurrentItemQuantity(int $userId, int $productId): int
     {
-        return 0;
+        $cart = Cart::where('users_id_users', $userId)->first();
+
+        if (!$cart) {
+            return 0;
+        }
+
+        return (int) $cart->cartItems()
+            ->where('product_id_product', $productId)
+            ->value('quantity');
     }
 
     private function persistCartItem(int $userId, int $productId, int $quantity): void
     {
-        // Simpan atau perbarui record item keranjang
+        $cart = Cart::firstOrCreate([
+            'users_id_users' => $userId,
+        ]);
+
+        $cart->cartItems()->updateOrCreate(
+            ['product_id_product' => $productId],
+            ['quantity' => $quantity]
+        );
     }
 
     private function findUserCartItem(int $userId, int $itemId): mixed
     {
-        return null;
+        $cart = Cart::where('users_id_users', $userId)->firstOrFail();
+
+        return $cart->cartItems()->with('product')->findOrFail($itemId);
     }
 
     private function removeCartItem(int $userId, int $itemId): void
     {
-        // Hapus item dari keranjang
+        $cart = Cart::where('users_id_users', $userId)->first();
+
+        if ($cart) {
+            $cart->cartItems()->whereKey($itemId)->delete();
+        }
     }
 }
