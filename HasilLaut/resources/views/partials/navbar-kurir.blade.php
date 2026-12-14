@@ -4,7 +4,7 @@
         <button type="button"
                 onclick="toggleKurirSidebar(true)"
                 aria-label="Buka Menu"
-                class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 shrink-0">
+                class="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 shrink-0">
             <i class="bi bi-list text-lg"></i>
         </button>
         <div class="flex items-center gap-2 truncate">
@@ -17,7 +17,7 @@
     </div>
 
     {{-- Aksi Kanan Navbar --}}
-    <div class="flex items-center gap-3">
+    <div class="flex items-center gap-3 shrink-0">
         <span class="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-teal-800 bg-teal-50 px-3 py-1.5 rounded-full">
             <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
             Hub Pangandaran
