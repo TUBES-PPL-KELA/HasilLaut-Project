@@ -17,6 +17,7 @@ use Illuminate\Support\Str;
 use Midtrans\Config;
 use Midtrans\Snap;
 use App\Services\StockService;
+use App\Services\AdminOrderNotificationService; // === [PBI-04]: Import service notifikasi pesanan admin ===
 
 class CheckoutController extends Controller
 {
@@ -131,6 +132,17 @@ class CheckoutController extends Controller
                 $cart->delete();
                 DB::commit();
 
+                // === [PBI-04 - AWAL]: Kirim notifikasi pesanan baru & transaksi COD ke admin ===
+                try {
+                    $freshOrder = $order->fresh(['payment', 'pembeliDetail', 'user']);
+                    $notifService = app(AdminOrderNotificationService::class);
+                    $notifService->notifyNewOrder($freshOrder);
+                    $notifService->notifyPaymentReceived($freshOrder);
+                } catch (\Throwable $notifEx) {
+                    \Log::warning('Gagal mengirim notifikasi pesanan/transaksi COD (PBI-04): ' . $notifEx->getMessage());
+                }
+                // === [PBI-04 - AKHIR] ===
+
                 return response()->json([
                     'status'       => 'success',
                     'cod'          => true,
@@ -196,6 +208,14 @@ class CheckoutController extends Controller
             $cart->delete();
 
             DB::commit();
+
+            // === [PBI-04 - AWAL]: Kirim notifikasi pesanan baru masuk (non-COD) ke admin ===
+            try {
+                app(AdminOrderNotificationService::class)->notifyNewOrder($order->fresh(['payment', 'pembeliDetail', 'user']));
+            } catch (\Throwable $notifEx) {
+                \Log::warning('Gagal mengirim notifikasi pesanan baru (PBI-04): ' . $notifEx->getMessage());
+            }
+            // === [PBI-04 - AKHIR] ===
 
             return response()->json([
                 'status'       => 'success',
@@ -283,6 +303,12 @@ class CheckoutController extends Controller
                 return response()->json(['message' => 'Payment not found'], 404);
             }
 
+            // === [PBI-04 - AWAL]: Penanda notifikasi pembayaran masuk / pesanan dibatalkan ===
+            $shouldNotifyPaid = false;
+            $shouldNotifyCancelled = false;
+            $cancelReason = null;
+            // === [PBI-04 - AKHIR] ===
+
             if ($transactionStatus == 'capture' || $transactionStatus == 'settlement') {
                 if ($transactionStatus == 'capture' && $fraudStatus == 'challenge') {
                     $payment->status = 'pending';
@@ -290,6 +316,7 @@ class CheckoutController extends Controller
                     if ($payment->status !== 'paid') {
                         $payment->status = 'paid';
                         $payment->payment_gateway_inv_id = $notification->transaction_id ?? $orderId;
+                        $shouldNotifyPaid = true; // === [PBI-04] ===
 
                         $orderUpdates = [];
                         if (Schema::hasColumn('orders', 'status_pesanan')) {
@@ -321,6 +348,12 @@ class CheckoutController extends Controller
                     }
                 }
             } else if ($transactionStatus == 'expire') {
+                if ($payment->status !== 'expired') {
+                    // === [PBI-04 - AWAL] ===
+                    $shouldNotifyCancelled = true;
+                    $cancelReason = 'Pembayaran kedaluwarsa (expired).';
+                    // === [PBI-04 - AKHIR] ===
+                }
                 $payment->status = 'expired';
 
                 $orderUpdates = [];
@@ -336,6 +369,12 @@ class CheckoutController extends Controller
                         ->update($orderUpdates);
                 }
             } else if ($transactionStatus == 'cancel' || $transactionStatus == 'deny') {
+                if (!in_array($payment->status, ['failed', 'cancelled'], true)) {
+                    // === [PBI-04 - AWAL] ===
+                    $shouldNotifyCancelled = true;
+                    $cancelReason = "Pembayaran {$transactionStatus}.";
+                    // === [PBI-04 - AKHIR] ===
+                }
                 $payment->status = 'failed';
 
                 $orderUpdates = [];
@@ -357,6 +396,23 @@ class CheckoutController extends Controller
             $payment->save();
 
             DB::commit();
+
+            // === [PBI-04 - AWAL]: Kirim notifikasi setelah transaksi DB di-commit ===
+            if ($shouldNotifyPaid) {
+                try {
+                    app(AdminOrderNotificationService::class)->notifyPaymentReceived($order->fresh(['payment', 'pembeliDetail', 'user']));
+                } catch (\Throwable $notifEx) {
+                    \Log::warning('Gagal mengirim notifikasi pembayaran diterima (PBI-04): ' . $notifEx->getMessage());
+                }
+            } elseif ($shouldNotifyCancelled) {
+                try {
+                    app(AdminOrderNotificationService::class)->notifyOrderCancelled($order->fresh(['payment', 'pembeliDetail', 'user']), $cancelReason);
+                } catch (\Throwable $notifEx) {
+                    \Log::warning('Gagal mengirim notifikasi pesanan dibatalkan (PBI-04): ' . $notifEx->getMessage());
+                }
+            }
+            // === [PBI-04 - AKHIR] ===
+
             \Log::info('Midtrans webhook processed successfully', [
                 'order_id'       => $orderId,
                 'payment_status' => $payment->status,
@@ -374,7 +430,7 @@ class CheckoutController extends Controller
     }
 
     // === [PERBAIKAN #6 - BARIS 253]: Tambah method status() untuk menangani redirect ke /pesanan/status ===
-        public function status()
+    public function status()
     {
         $userId = Auth::id();
 
