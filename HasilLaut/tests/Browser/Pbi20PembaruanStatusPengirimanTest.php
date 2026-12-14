@@ -15,6 +15,16 @@ use Illuminate\Support\Facades\Storage;
 use Laravel\Dusk\Browser;
 use Tests\DuskTestCase;
 
+/**
+ * Strategi Pengujian E2E (Black-Box) — PBI-20: Pembaruan Status Pengiriman & Serah Terima (Kurir)
+ *
+ * Equivalence Partitioning & Kondisi Batas:
+ * 1. Partisi Valid (Tahap 1 dari Daftar Tugas): Pick Up ('assigned' -> 'picked_up') dari /kurir/tugas-pengiriman -> picked_up_at terisi, orders.status_pesanan = 'Sedang Dikirim'.
+ * 2. Partisi Valid (Tahap 2 + Wajib PoD + COD): Serah terima ('picked_up' -> 'delivered') dengan foto PoD JPG -> delivered_at & image terisi, orders.status_pesanan = 'Selesai', COD otomatis 'paid', kurir kembali 'available'.
+ * 3. Kondisi Batas (Urutan Transisi): Saat status 'assigned', tombol Tahap 2 terkunci (disabled); terbuka setelah Tahap 1 dikonfirmasi di halaman detail.
+ * 4. Partisi Tidak Valid (Format File PoD): Unggah file non-gambar (PDF) -> ditolak dengan pesan validasi gambar.
+ * 5. Partisi Tidak Valid (PoD Kosong / Wajib): Konfirmasi 'Pesanan Telah Sampai' tanpa melampirkan foto PoD -> ditolak dengan pesan wajib lampirkan foto PoD.
+ */
 class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
 {
     private const PREFIX = 'DUSK-PBI20-';
@@ -275,7 +285,9 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
         });
 
         $shipment->refresh();
+        $order->refresh();
         $this->assertSame('picked_up', $shipment->status);
+        $this->assertSame('Sedang Dikirim', $order->status_pesanan);
         $this->assertNotNull($shipment->picked_up_at);
     }
 
@@ -314,8 +326,10 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
         $shipment->refresh();
         $payment->refresh();
         $kurir->refresh();
+        $order->refresh();
 
         $this->assertSame('delivered', $shipment->status);
+        $this->assertSame('Selesai', $order->status_pesanan);
         $this->assertNotNull($shipment->delivered_at);
         $this->assertNotNull($shipment->image);
         $this->assertSame('paid', $payment->status);
@@ -350,7 +364,9 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
         });
 
         $shipment->refresh();
+        $order->refresh();
         $this->assertSame('picked_up', $shipment->status);
+        $this->assertSame('Sedang Dikirim', $order->status_pesanan);
         $this->assertNotNull($shipment->picked_up_at);
     }
 
@@ -377,6 +393,33 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
                 ->pause(500)
                 ->press('2. Konfirmasi "Pesanan Telah Sampai"')
                 ->waitForText('Bukti serah terima harus berupa file gambar.', 10)
+                ->assertPathIs('/kurir/tugas-pengiriman/' . $order->id_orders);
+        });
+
+        $shipment->refresh();
+        $this->assertSame('picked_up', $shipment->status);
+        $this->assertNull($shipment->delivered_at);
+    }
+
+    /**
+     * TC-05 (Negatif - Wajib Foto PoD):
+     * Menekan "2. Konfirmasi Pesanan Telah Sampai" tanpa melampirkan foto PoD
+     * ditolak dan menampilkan pesan validasi wajib foto PoD.
+     */
+    public function testTc05MissingPodPhotoShowsValidationError(): void
+    {
+        $plainPassword = 'password123';
+        [$kurirUser, $kurir] = $this->createDummyCourier('busy', '05', $plainPassword);
+        $pembeli = $this->createDummyBuyer('05');
+        [$order, $shipment] = $this->createDummyOrderWithShipment($pembeli, $kurir, 'NOPOD-05', 'picked_up', 'COD', 'pending');
+
+        $this->browse(function (Browser $browser) use ($kurirUser, $plainPassword, $order) {
+            $this->loginAsCourier($browser, $kurirUser, $plainPassword);
+
+            $browser->visit('/kurir/tugas-pengiriman/' . $order->id_orders)
+                ->waitFor('#konfirmasi-serah-terima', 5)
+                ->press('2. Konfirmasi "Pesanan Telah Sampai"')
+                ->waitForText('Foto bukti serah terima (PoD) wajib dilampirkan', 10)
                 ->assertPathIs('/kurir/tugas-pengiriman/' . $order->id_orders);
         });
 
