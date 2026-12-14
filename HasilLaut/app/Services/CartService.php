@@ -1,0 +1,139 @@
+<?php
+
+namespace App\Services;
+
+use App\DataTransferObjects\Coordinate;
+use App\Models\Product;
+use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
+
+class CartService
+{
+    public function __construct(
+        private readonly ShippingCostService $shippingCostService,
+    ) {}
+
+    public function getCartSummary(int $userId, ?string $query = null, ?Coordinate $origin = null, ?Coordinate $destination = null): array
+    {
+        $searchQuery = trim((string) $query);
+        $items = $this->fetchCartItems($userId, $searchQuery);
+
+        $subtotal = $this->calculateSubtotal($items);
+        $totalWeightKg = $this->calculateTotalWeight($items);
+
+        $shippingEstimate = null;
+        if ($origin !== null && $destination !== null && $items->isNotEmpty()) {
+            $shippingEstimate = $this->shippingCostService->hitungEstimasiOngkir(
+                $origin,
+                $destination,
+                $totalWeightKg
+            );
+        }
+
+        return [
+            'items' => $items,
+            'query' => $searchQuery,
+            'subtotal' => $subtotal,
+            'total_weight_kg' => $totalWeightKg,
+            'shipping' => $shippingEstimate,
+        ];
+    }
+
+    public function addItem(int $userId, int $productId, int $quantity): void
+    {
+        $product = Product::findOrFail($productId);
+        $this->validateStock($product, $quantity);
+
+        // Sesuaikan query/upsert dengan struktur tabel cart / cart_items di project kamu
+        $existingQty = $this->getCurrentItemQuantity($userId, $productId);
+        $this->validateStock($product, $existingQty + $quantity);
+
+        $this->persistCartItem($userId, $productId, $existingQty + $quantity);
+    }
+
+    public function buyNow(int $userId, int $productId, int $quantity): array
+    {
+        $product = Product::findOrFail($productId);
+        $this->validateStock($product, $quantity);
+
+        $lineSubtotal = (int) $product->price * $quantity;
+        $lineWeightKg = (float) ($product->weight ?? 0) * $quantity;
+
+        return [
+            'product' => $product,
+            'quantity' => $quantity,
+            'subtotal' => $lineSubtotal,
+            'total_weight_kg' => $lineWeightKg,
+        ];
+    }
+
+    public function updateItemQuantity(int $userId, int $itemId, int $quantity): void
+    {
+        if ($quantity <= 0) {
+            $this->removeCartItem($userId, $itemId);
+            return;
+        }
+
+        $item = $this->findUserCartItem($userId, $itemId);
+        $this->validateStock($item->product, $quantity);
+
+        $item->update(['quantity' => $quantity]);
+    }
+
+    public function calculateSubtotal(Collection $items): int
+    {
+        return (int) $items->sum(function ($item) {
+            $price = (int) ($item->product->price ?? $item->price ?? 0);
+            $qty = (int) ($item->quantity ?? 0);
+
+            return $price * $qty;
+        });
+    }
+
+    public function calculateTotalWeight(Collection $items): float
+    {
+        return (float) $items->sum(function ($item) {
+            $weight = (float) ($item->product->weight ?? $item->weight ?? 0);
+            $qty = (int) ($item->quantity ?? 0);
+
+            return $weight * $qty;
+        });
+    }
+
+    private function validateStock(Product $product, int $requestedQuantity): void
+    {
+        $availableStock = (int) ($product->stock ?? 0);
+
+        if ($requestedQuantity > $availableStock) {
+            throw ValidationException::withMessages([
+                'quantity' => "Stok produk {$product->name} tidak mencukupi (tersedia: {$availableStock}).",
+            ]);
+        }
+    }
+
+    private function fetchCartItems(int $userId, string $query): Collection
+    {
+        // Sesuaikan dengan relasi/model keranjang pada kode eksisting
+        return collect();
+    }
+
+    private function getCurrentItemQuantity(int $userId, int $productId): int
+    {
+        return 0;
+    }
+
+    private function persistCartItem(int $userId, int $productId, int $quantity): void
+    {
+        // Simpan atau perbarui record item keranjang
+    }
+
+    private function findUserCartItem(int $userId, int $itemId): mixed
+    {
+        return null;
+    }
+
+    private function removeCartItem(int $userId, int $itemId): void
+    {
+        // Hapus item dari keranjang
+    }
+}
