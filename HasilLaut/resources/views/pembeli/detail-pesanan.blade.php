@@ -28,15 +28,15 @@
             </li>
             <li class="flex justify-between border-b pb-2">
                 <span><strong>Assigned:</strong> Kurir ditugaskan</span>
-                <span class="text-gray-500">{{ $order->shipment->assigned_at?->format('d M Y H:i') ?? '-' }}</span>
+                <span class="text-gray-500">{{ $order->shipment?->assigned_at?->format('d M Y H:i') ?? '-' }}</span>
             </li>
             <li class="flex justify-between border-b pb-2">
                 <span><strong>Picked Up:</strong> Pesanan dibawa kurir dari Hub</span>
-                <span class="text-gray-500">{{ $order->shipment->picked_up_at?->format('d M Y H:i') ?? '-' }}</span>
+                <span class="text-gray-500">{{ $order->shipment?->picked_up_at?->format('d M Y H:i') ?? '-' }}</span>
             </li>
             <li class="flex justify-between">
                 <span><strong>Delivered:</strong> Pesanan tiba di tujuan</span>
-                <span class="text-gray-500">{{ $order->shipment->delivered_at?->format('d M Y H:i') ?? '-' }}</span>
+                <span class="text-gray-500">{{ $order->shipment?->delivered_at?->format('d M Y H:i') ?? '-' }}</span>
             </li>
         </ul>
     </div>
@@ -71,7 +71,7 @@
         <div class="bg-white border border-emerald-200 rounded-xl overflow-hidden mb-4 shadow-sm" id="proof-of-delivery-card">
             <div class="px-4 py-3 bg-emerald-600 text-white font-bold">Bukti Serah Terima Barang</div>
             <div class="p-4 text-center">
-                @if($order->shipment->image)
+                @if($order->shipment?->image)
                     <img src="{{ asset('storage/' . $order->shipment->image) }}" alt="Bukti Serah Terima" id="proof-image" class="mx-auto rounded-lg max-h-72">
                 @else
                     <p class="text-sm text-gray-500">Foto bukti serah terima belum tersedia.</p>
