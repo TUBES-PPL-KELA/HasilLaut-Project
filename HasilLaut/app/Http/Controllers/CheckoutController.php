@@ -2,17 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Http\Request;
-use App\Models\Cart;
-use App\Models\PembeliDetail;
 use App\Models\Order;
-use App\Models\OrderItem;
-use App\Models\Payment;
-use App\Models\FlashSaleItem;
-use App\Models\InventoryBatch;
+use App\Services\CheckoutService;
+use App\Services\MidtransService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Schema; // === [PERBAIKAN #1 - BARIS 14]: Tambah import Schema ===
 use Illuminate\Support\Str;
 use Midtrans\Config;
 use Midtrans\Snap;
@@ -20,123 +16,38 @@ use App\Services\StockService;
 
 class CheckoutController extends Controller
 {
+    public function __construct(
+        protected CheckoutService $checkoutService,
+        protected MidtransService $midtransService
+    ) {}
+
     public function index()
     {
-        $userId = Auth::id();
+        $summary = $this->checkoutService->getCheckoutSummary(Auth::id());
 
-        $cart = Cart::with(['cartItems.product', 'cartItems.flashSaleItem'])->where('users_id_users', $userId)->first();
-        $pembeliDetail = PembeliDetail::where('users_id_users', $userId)->first();
-
-        $subtotal = 0;
-        if ($cart && $cart->cartItems) {
-            foreach ($cart->cartItems as $item) {
-                if ($item->product) {
-                    $subtotal += ($item->quantity * $item->effective_price);
-                }
-            }
-        }
-
-        $shippingCost = 15000;
-        $serviceFee = 2500;
-        $totalAmount = $subtotal + $shippingCost + $serviceFee;
-
-        return view('pembeli.checkout.index', compact('cart', 'pembeliDetail', 'subtotal', 'shippingCost', 'serviceFee', 'totalAmount'));
+        return view('pembeli.checkout.index', $summary);
     }
 
     public function store(Request $request)
     {
         $user = Auth::user();
-        $userId = $user->id_users;
-
         $method = $request->input('payment_method', 'qris');
-
-        $pembeliDetail = PembeliDetail::where('users_id_users', $userId)->first();
-        if (!$pembeliDetail) {
-            $pembeliDetail = (object) [
-                'name' => $user ? $user->name : 'Pelanggan HasilLaut',
-                'phone_number' => '081234567890',
-                'address' => 'Jl. Pantai Pangandaran No. 12, Kec. Pangandaran',
-                'city' => 'Pangandaran'
-            ];
-        }
-
-        $cart = Cart::with(['cartItems.product', 'cartItems.flashSaleItem'])->where('users_id_users', $userId)->first();
-        if (!$cart || $cart->cartItems->isEmpty()) {
-            return response()->json(['error' => 'Keranjang belanjaan Anda kosong.'], 422);
-        }
 
         DB::beginTransaction();
         try {
-            // 1. Validasi stok & kuota Flash Sale terlebih dahulu sebelum membuat Order
-            foreach ($cart->cartItems as $item) {
-                if (!is_null($item->flash_sale_item_id)) {
-                    $fsItem = FlashSaleItem::find($item->flash_sale_item_id);
-                    if (!$fsItem || $fsItem->stock < $item->quantity) {
-                        DB::rollBack();
-                        return response()->json(['error' => 'Kuota Flash Sale untuk produk ini sudah habis atau tidak mencukupi.'], 422);
-                    }
-                } else {
-                    $availableStock = $item->product->total_stock ?? $item->product->stock ?? 0;
-                    if ($availableStock < $item->quantity) {
-                        DB::rollBack();
-                        return response()->json(['error' => 'Maaf, stok produk segar sudah habis atau tidak mencukupi.'], 422);
-                    }
-                }
-            }
-
-            // 2. Hitung subtotal & total jika semua stok aman
-            $subtotal = 0;
-            foreach ($cart->cartItems as $item) {
-                $subtotal += $item->quantity * $item->effective_price;
-            }
-            $shippingCost = 15000;
-            $serviceFee = 2500;
-            $totalAmount = $subtotal + $shippingCost + $serviceFee;
-
-            // 3. Buat header Order (sesuai kolom asli tabel orders)
-            $order = Order::create([
-                'order_number'        => 'ORD-' . date('Ymd') . '-' . strtoupper(Str::random(4)),
-                'is_pangandaran_area' => 1,
-                'subtotal_amount'     => $subtotal,
-                'shipping_cost'       => $shippingCost,
-                'total_amount'        => $totalAmount,
-                'users_id_users'      => $userId,
-            ]);
-
-            foreach ($cart->cartItems as $item) {
-                OrderItem::create([
-                    'quantity'           => $item->quantity,
-                    'price'              => $item->effective_price,
-                    'orders_id_orders'   => $order->id_orders,
-                    'product_id_product' => $item->product->id_product,
-                    'flash_sale_item_id' => $item->flash_sale_item_id ?? null,
-                ]);
-            }
-
-            Payment::create([
-                'orders_id_orders' => $order->id_orders,
-                'payment_method'   => match ($method) {
-                    'cod'   => 'COD',
-                    'qris'  => 'QRIS',
-                    'va'    => 'Virtual Account',
-                    default => 'Midtrans Snap',
-                },
-                'amount'                 => $totalAmount,
-                'status'                 => 'pending',
-                'payment_gateway_inv_id' => '-',
-            ]);
+            $result = $this->checkoutService->createOrderFromCart($user, $method);
+            $order = $result['order'];
+            $cart = $result['cart'];
 
             if ($method === 'cod') {
-                $cart->cartItems()->delete();
-                $cart->delete();
+                $this->checkoutService->clearCart($cart);
                 DB::commit();
 
                 return response()->json([
                     'status'       => 'success',
                     'cod'          => true,
                     'order_number' => $order->order_number,
-                    'order_id'     => $order->id_orders,
-                    'redirect'     => route('buyer.orders.show', $order->id_orders),
+                    'redirect'     => route('pembeli.katalog'),
                 ]);
             }
 
@@ -147,6 +58,7 @@ class CheckoutController extends Controller
 
             $params = [
                 'transaction_details' => [
+                    // === [PERBAIKAN #2 - BARIS 127]: Hapus . '-' . time() agar order_id cocok saat webhook masuk ===
                     'order_id'     => $order->order_number,
                     'gross_amount' => (int) round($totalAmount),
                 ],
@@ -184,6 +96,7 @@ class CheckoutController extends Controller
                 $snapToken = Snap::getSnapToken($params);
                 \Log::info('SESUDAH snap', ['token' => $snapToken]);
             } catch (\Exception $snapEx) {
+                // === [PERBAIKAN #3 - BARIS 164]: Hanya pakai dummy token di 'testing', jangan di 'local' ===
                 if (app()->environment('testing')) {
                     $snapToken = 'DUSK-TEST-SNAP-' . Str::random(16);
                 } else {
@@ -199,11 +112,11 @@ class CheckoutController extends Controller
             return response()->json([
                 'status'       => 'success',
                 'snap_token'   => $snapToken,
-                'order_number' => $order->order_number,
-                'order_id'     => $order->id_orders,
-                'redirect'     => route('buyer.orders.show', $order->id_orders),
+                'order_number' => $order->order_number
             ]);
-
+        } catch (RuntimeException $e) {
+            DB::rollBack();
+            return response()->json(['error' => $e->getMessage()], 422);
         } catch (\Exception $e) {
             DB::rollBack();
             return response()->json(['error' => 'Terjadi kesalahan sistem: ' . $e->getMessage()], 500);
@@ -222,7 +135,7 @@ class CheckoutController extends Controller
             !isset($notification->gross_amount) ||
             empty($notification->signature_key)
         ) {
-            \Log::warning('Midtrans webhook invalid payload', ['payload' => $payload]);
+            Log::warning('Midtrans webhook invalid payload', ['payload' => $payload]);
             return response()->json(['message' => 'Invalid payload'], 400);
         }
 
@@ -231,22 +144,8 @@ class CheckoutController extends Controller
         $grossAmount = (string) $notification->gross_amount;
         $reqSignature = (string) $notification->signature_key;
 
-        $candidateKeys = array_values(array_unique(array_filter([
-            config('midtrans.signature_secret_key'),
-            config('midtrans.server_key'),
-        ])));
-
-        $signatureValid = false;
-        foreach ($candidateKeys as $key) {
-            $expectedSignature = hash('sha512', $orderId . $statusCode . $grossAmount . $key);
-            if (hash_equals($expectedSignature, $reqSignature)) {
-                $signatureValid = true;
-                break;
-            }
-        }
-
-        if (!$signatureValid) {
-            \Log::warning('Midtrans webhook invalid signature', [
+        if (!$this->midtransService->isSignatureValid($orderId, $statusCode, $grossAmount, $reqSignature)) {
+            Log::warning('Midtrans webhook invalid signature', [
                 'order_id'               => $orderId,
                 'status_code'            => $statusCode,
                 'gross_amount'           => $grossAmount,
@@ -255,10 +154,7 @@ class CheckoutController extends Controller
             return response()->json(['message' => 'Invalid signature'], 403);
         }
 
-        $transactionStatus = $notification->transaction_status ?? '';
-        $fraudStatus = $notification->fraud_status ?? '';
-
-        \Log::info('Midtrans webhook received', [
+        Log::info('Midtrans webhook received', [
             'order_id'           => $orderId,
             'transaction_status' => $transactionStatus,
             'fraud_status'       => $fraudStatus,
@@ -374,19 +270,21 @@ class CheckoutController extends Controller
         }
     }
 
-    public function status(Request $request)
+    // === [PERBAIKAN #6 - BARIS 253]: Tambah method status() untuk menangani redirect ke /pesanan/status ===
+    public function status()
     {
         $userId = Auth::id();
-        $orderId = $request->query('order_id') ?? $request->query('id');
 
-        $order = $orderId
-            ? Order::where('users_id_users', $userId)->where('id_orders', $orderId)->first()
-            : Order::where('users_id_users', $userId)->latest('id_orders')->first();
+        $order = Order::with(['payment'])
+            ->where('users_id_users', $userId)
+            ->latest('id_orders')
+            ->first();
 
-        if ($order) {
-            return redirect()->route('buyer.orders.show', $order->id_orders);
+        if (view()->exists('pembeli.pesanan.status')) {
+            return view('pembeli.pesanan.status', compact('order'));
         }
 
-        return redirect()->route('buyer.orders.index');
+        return redirect()->route('pembeli.katalog')
+            ->with('success', 'Pesanan ' . ($order->order_number ?? '') . ' berhasil dibuat!');
     }
 }

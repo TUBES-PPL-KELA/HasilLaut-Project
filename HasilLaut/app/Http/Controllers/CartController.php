@@ -281,24 +281,27 @@ class CartController extends Controller
             ->whereHas('cart', fn ($q) => $q->where('users_id_users', Auth::id()))
             ->findOrFail($id);
 
-        if ($request->quantity <= 0) {
+        $validated = $request->validate(['quantity' => ['required', 'integer', 'min:0']]);
+        $quantity = (int) $validated['quantity'];
+
+        if ($quantity === 0) {
             $cartItem->delete();
             return redirect()->back()->with('success', 'Item dihapus dari keranjang.');
         }
 
-        if ($cartItem->flashSaleItem && $request->quantity > $cartItem->flashSaleItem->stock) {
+        if ($cartItem->flashSaleItem && $quantity > $cartItem->flashSaleItem->stock) {
             return redirect()->back()->with('error', 'Maksimal pembelian promo ini adalah ' . $cartItem->flashSaleItem->stock . ' kg.');
         }
 
         if (!$cartItem->flashSaleItem && $cartItem->product) {
             $totalStock = $cartItem->product->inventoryBatches->sum('stock');
-            if ($request->quantity > $totalStock) {
+            if ($quantity > $totalStock) {
                 return redirect()->back()->with('error', 'Kuantitas melebihi sisa stok gudang! Sisa stok: ' . $totalStock . ' kg.');
             }
         }
 
         $cartItem->update([
-            'quantity' => $request->quantity
+            'quantity' => $quantity
         ]);
 
         return redirect()->back()->with('success', 'Kuantitas keranjang berhasil diperbarui!');

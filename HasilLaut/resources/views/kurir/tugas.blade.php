@@ -103,8 +103,8 @@
         @forelse($activeDeliveries as $shipment)
             @php
                 $order = $shipment->order;
-                $buyerName = optional(optional($order)->pembeliDetail)->name
-                    ?? optional(optional($order)->user)->name
+                $buyerName = optional(optional($order)->user)->name
+                    ?? optional(optional($order)->pembeliDetail)->name
                     ?? 'Pembeli';
                 $buyerPhone = optional(optional($order)->pembeliDetail)->phone_number ?? '-';
                 $buyerAddress = optional(optional($order)->pembeliDetail)->address ?? '-';
@@ -194,8 +194,8 @@
                         @foreach($queuedDeliveries as $shipment)
                             @php
                                 $order = $shipment->order;
-                                $buyerName = optional(optional($order)->pembeliDetail)->name
-                                    ?? optional(optional($order)->user)->name
+                                 $buyerName = optional(optional($order)->user)->name
+                                    ?? optional(optional($order)->pembeliDetail)->name
                                     ?? 'Pembeli';
                                 $buyerAddress = optional(optional($order)->pembeliDetail)->address ?? '-';
                                 $paymentMethod = strtoupper((string) (optional(optional($order)->payment)->payment_method ?? 'COD'));
