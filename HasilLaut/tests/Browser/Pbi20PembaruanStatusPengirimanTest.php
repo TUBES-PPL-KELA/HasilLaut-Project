@@ -312,14 +312,14 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
 
             $browser->visit('/kurir/tugas-pengiriman/' . $order->id_orders)
                 ->waitFor('#konfirmasi-serah-terima', 5)
-                ->assertSee('Status Saat Ini: Sedang Dikirim')
-                ->assertSee('1. Sedang Dikirim (Terkonfirmasi)')
+                ->assertSee('Status: Dalam Perjalanan ke Lokasi')
+                ->assertSee('1. Pesanan Dikirim (Terkonfirmasi)')
                 ->attach('#pod_photo', $podFixturePath)
                 ->pause(500)
-                ->press('2. Konfirmasi "Pesanan Telah Sampai"')
+                ->press('2. Konfirmasi "Pesanan Sudah Sampai"')
                 ->waitForText('Serah terima dikonfirmasi! Pesanan selesai', 10)
-                ->assertSee('Status Saat Ini: Pesanan Telah Sampai (Selesai)')
-                ->assertSee('2. Pesanan Telah Sampai (Serah Terima Selesai)')
+                ->assertSee('Status: Pesanan Telah Sampai (Selesai)')
+                ->assertSee('2. Pesanan Sudah Sampai (Serah Terima Selesai)')
                 ->assertSee('Foto Bukti Serah Terima (PoD):');
         });
 
@@ -353,14 +353,14 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
 
             $browser->visit('/kurir/tugas-pengiriman/' . $order->id_orders)
                 ->waitFor('#konfirmasi-serah-terima', 5)
-                ->assertSee('Status Saat Ini: Menunggu Kurir (Siap Diambil)')
-                ->assertSee('2. Konfirmasi "Pesanan Telah Sampai" (Selesaikan Tahap 1 dulu)')
+                ->assertSee('Status: Menunggu Kurir (Siap Diambil)')
+                ->assertSee('2. Konfirmasi "Pesanan Sudah Sampai" (Selesaikan Tahap 1 dulu)')
                 ->assertDisabled('#konfirmasi-serah-terima button[type="button"]')
-                ->press('1. Konfirmasi "Sedang Dikirim"')
+                ->press('1. Konfirmasi "Pesanan Dikirim"')
                 ->waitForText('Status diperbarui menjadi "Sedang Dikirim"', 10)
-                ->assertSee('Status Saat Ini: Sedang Dikirim')
+                ->assertSee('Status: Dalam Perjalanan ke Lokasi')
                 ->assertPresent('#pod_photo')
-                ->assertSee('2. Konfirmasi "Pesanan Telah Sampai"');
+                ->assertSee('2. Konfirmasi "Pesanan Sudah Sampai"');
         });
 
         $shipment->refresh();
@@ -388,10 +388,10 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
             $this->loginAsCourier($browser, $kurirUser, $plainPassword);
 
             $browser->visit('/kurir/tugas-pengiriman/' . $order->id_orders)
-                ->waitFor('#pod_photo', 5)
+                ->waitFor('#konfirmasi-serah-terima', 5)
                 ->attach('#pod_photo', $invalidFilePath)
                 ->pause(500)
-                ->press('2. Konfirmasi "Pesanan Telah Sampai"')
+                ->press('2. Konfirmasi "Pesanan Sudah Sampai"')
                 ->waitForText('Bukti serah terima harus berupa file gambar.', 10)
                 ->assertPathIs('/kurir/tugas-pengiriman/' . $order->id_orders);
         });

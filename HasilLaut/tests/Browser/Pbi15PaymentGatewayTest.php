@@ -507,10 +507,8 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
                 ->waitFor('#pay-button', 5)
                 ->click('input[name="payment_method"][value="cod"]')
                 ->click('#pay-button')
-                ->waitForDialog(10)
-                ->acceptDialog()
                 ->waitFor('#badge-payment', 10)
-                ->assertSee('Detail Pesanan #')
+                ->assertSee('Status Pesanan #')
                 ->assertSeeIn('#badge-payment', 'PENDING');
         });
 

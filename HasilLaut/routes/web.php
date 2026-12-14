@@ -134,10 +134,20 @@ Route::middleware(['auth', 'role:pembeli'])->group(function () {
 | Tugas pengiriman aktif, detail tugas, akses WhatsApp pembeli (PBI-21),
 | dan pembaruan status serah terima (PBI-20).
 */
-Route::middleware(['auth', 'role:kurir'])->prefix('kurir')->name('kurir.')->group(function () {
-    Route::get('/tugas', [KurirDeliveryController::class, 'index'])->name('tugas');
-    Route::get('/tugas/{id}', [KurirDeliveryController::class, 'show'])->name('tugas.show');
-    Route::post('/tugas/{id}/status', [KurirDeliveryController::class, 'updateStatus'])->name('tugas.update-status');
+Route::middleware(['auth', 'role:kurir'])->group(function () {
+    // Tugas Pengiriman Aktif & Detail (PBI-19, PBI-20, PBI-21)
+    Route::get('/kurir/tugas-pengiriman', [KurirDeliveryController::class, 'index'])->name('kurir.tugas');
+    Route::get('/kurir/tugas-pengiriman/{order}', [KurirDeliveryController::class, 'show'])->whereNumber('order')->name('kurir.tugas.show');
+    Route::post('/kurir/tugas-pengiriman/{order}/status', [KurirDeliveryController::class, 'updateStatus'])->whereNumber('order')->name('kurir.tugas.update-status');
+
+    // Pemantauan Riwayat Penugasan Kurir (PBI-18)
+    Route::get('/kurir/riwayat-tugas', [KurirTaskController::class, 'history'])->name('kurir.riwayat');
+    Route::get('/kurir/riwayat-tugas/{shipmentId}', [KurirTaskController::class, 'historyDetail'])->whereNumber('shipmentId')->name('kurir.riwayat.detail');
+
+    // API Tugas & Notifikasi Kurir
+    Route::get('/api/tugas', [KurirTaskController::class, 'tasks'])->name('kurir.api.tasks');
+    Route::get('/api/notifikasi', [KurirTaskController::class, 'notifications'])->name('kurir.api.notifications');
+    Route::patch('/api/notifikasi/{id}/read', [KurirTaskController::class, 'markAsRead'])->name('kurir.api.notifications.read');
 });
 
 
@@ -146,6 +156,63 @@ Route::middleware(['auth', 'role:kurir'])->prefix('kurir')->name('kurir.')->grou
 | 5. AREA ADMIN (WAJIB LOGIN & ROLE: ADMIN)
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
-    Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+Route::middleware(['auth', 'role:admin'])->group(function () {
+
+    // Dashboard Utama Admin (PBI-08: Dasbor Analitik & Performa Hub)
+    Route::get('/admin/dashboard', [AdminDashboardController::class, 'index'])->name('admin.dashboard');
+    Route::get('/admin/dashboard/export', [AdminDashboardController::class, 'export'])->name('admin.dashboard.export');
+
+    // Modul PBI-01: Manajemen Produk & Stok Batch Gudang
+    Route::get('/admin/product', [ProductController::class, 'index'])->name('admin.product.index');
+    Route::get('/admin/product/create', [ProductController::class, 'create'])->name('admin.product.create');
+    Route::post('/admin/product', [ProductController::class, 'store'])->name('admin.product.store');
+    Route::post('/admin/product/{id}/batch', [ProductController::class, 'storeBatch'])->whereNumber('id')->name('admin.product.batch.store');
+    Route::get('/admin/product/{id}/edit', [ProductController::class, 'edit'])->whereNumber('id')->name('admin.product.edit');
+    Route::put('/admin/product/{id}', [ProductController::class, 'update'])->whereNumber('id')->name('admin.product.update');
+    Route::delete('/admin/product/{id}', [ProductController::class, 'destroy'])->whereNumber('id')->name('admin.product.destroy');
+
+    // Manajemen Kategori Produk (Mencakup index, create, store, edit, update, destroy)
+    Route::resource('/admin/category', CategoryController::class)->names('admin.category');
+
+    // Modul PBI-02: Penyesuaian Stok Defect / Rusak
+    Route::prefix('admin/stok')->group(function () {
+        Route::get('/penyesuaian', [StockAdjustmentController::class, 'index'])->name('admin.stok.penyesuaian');
+        Route::get('/get-batches/{productId}', [StockAdjustmentController::class, 'getBatchesByProduct'])->name('admin.stok.get-batches');
+        Route::post('/penyesuaian', [StockAdjustmentController::class, 'store'])->name('admin.stok.penyesuaian.store');
+    });
+
+    // Modul PBI-03: Flash Sale Otomatis Stok Lama
+    Route::prefix('admin/flash-sale')->group(function () {
+        Route::get('/', [FlashSaleController::class, 'index'])->name('admin.flash_sale.index');
+        Route::post('/discount', [FlashSaleController::class, 'updateGlobalDiscount'])->name('admin.flash_sale.discount.store');
+        Route::delete('/hentikan/{id}', [FlashSaleController::class, 'destroy'])->name('admin.flash_sale.destroy');
+    });
+
+    // Modul PBI-05: Manajemen Penyiapan & Pengemasan Pesanan
+    Route::prefix('admin/pesanan-masuk')->name('admin.packing.')->group(function () {
+        Route::get('/', [OrderPackingController::class, 'index'])->name('index');
+        Route::get('/{id}/packing', [OrderPackingController::class, 'show'])->whereNumber('id')->name('show');
+        Route::post('/{id}/packing', [OrderPackingController::class, 'markAsPacked'])->whereNumber('id')->name('update');
+    });
+
+    // Modul PBI-04 & PBI-06: Penugasan Kurir Berbasis Ketersediaan & Operasional Hub
+    Route::get('/admin/penugasan-kurir', [OrderController::class, 'index'])->name('admin.orders.index');
+    Route::match(['put', 'patch'], '/admin/penugasan-kurir/{id}/operasional', [OrderController::class, 'updateOperational'])
+        ->whereNumber('id')
+        ->name('admin.orders.update-operational');
+    Route::post('/admin/penugasan-kurir/{id}/batal', [OrderController::class, 'cancelAssignment'])
+        ->whereNumber('id')
+        ->name('admin.orders.cancel-assignment');
+
+    // Modul PBI-07: Pemantauan Operasional Pesanan
+    Route::prefix('admin/monitoring-pesanan')->name('admin.monitoring.')->group(function () {
+        Route::get('/', [OrderMonitoringController::class, 'index'])->name('index');
+        Route::get('/{id}', [OrderMonitoringController::class, 'show'])->whereNumber('id')->name('show');
+    });
+
+    // Modul Manajemen Pengguna (Admin, Kurir, Pembeli)
+    Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users.index');
+    Route::post('/admin/users', [AdminUserController::class, 'store'])->name('admin.users.store');
+    Route::put('/admin/users/{id}', [AdminUserController::class, 'update'])->whereNumber('id')->name('admin.users.update');
+    Route::delete('/admin/users/{id}', [AdminUserController::class, 'destroy'])->whereNumber('id')->name('admin.users.destroy');
 });
