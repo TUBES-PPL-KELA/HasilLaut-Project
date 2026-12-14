@@ -8,7 +8,7 @@ use App\Services\MidtransService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema; // === [PERBAIKAN #1 - BARIS 14]: Tambah import Schema ===
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Midtrans\Config;
 use Midtrans\Snap;
@@ -47,7 +47,8 @@ class CheckoutController extends Controller
                     'status'       => 'success',
                     'cod'          => true,
                     'order_number' => $order->order_number,
-                    'redirect'     => route('pembeli.katalog'),
+                    'order_id'     => $order->id_orders,
+                    'redirect'     => route('buyer.orders.show', $order->id_orders),
                 ]);
             }
 
@@ -112,7 +113,9 @@ class CheckoutController extends Controller
             return response()->json([
                 'status'       => 'success',
                 'snap_token'   => $snapToken,
-                'order_number' => $order->order_number
+                'order_number' => $order->order_number,
+                'order_id'     => $order->id_orders,
+                'redirect'     => route('buyer.orders.show', $order->id_orders),
             ]);
         } catch (RuntimeException $e) {
             DB::rollBack();
@@ -270,18 +273,17 @@ class CheckoutController extends Controller
         }
     }
 
-    // === [PERBAIKAN #6 - BARIS 253]: Tambah method status() untuk menangani redirect ke /pesanan/status ===
-    public function status()
+    public function status(Request $request)
     {
         $userId = Auth::id();
+        $orderId = $request->query('order_id') ?? $request->query('id');
 
-        $order = Order::with(['payment'])
-            ->where('users_id_users', $userId)
-            ->latest('id_orders')
-            ->first();
+        $order = $orderId
+            ? Order::where('users_id_users', $userId)->where('id_orders', $orderId)->first()
+            : Order::where('users_id_users', $userId)->latest('id_orders')->first();
 
-        if (view()->exists('pembeli.pesanan.status')) {
-            return view('pembeli.pesanan.status', compact('order'));
+        if ($order) {
+            return redirect()->route('buyer.orders.show', $order->id_orders);
         }
 
         return redirect()->route('pembeli.katalog')
