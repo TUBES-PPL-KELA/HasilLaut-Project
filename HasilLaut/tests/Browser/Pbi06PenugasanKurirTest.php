@@ -13,6 +13,16 @@ use Illuminate\Support\Facades\Schema;
 use Laravel\Dusk\Browser;
 use Tests\DuskTestCase;
 
+/**
+ * Strategi Pengujian E2E (Black-Box) — PBI-06: Penugasan Kurir Internal Berbasis Ketersediaan
+ *
+ * Equivalence Partitioning & Kondisi Batas:
+ * 1. Partisi Valid (Penugasan Baru): Order 'Produk Disiapkan' + kurir 'available' -> shipment 'assigned', kurir 'busy', order 'Menunggu Kurir'.
+ * 2. Kondisi Batas (0 Kurir Tersedia): Seluruh kurir 'busy'/'offline' -> muncul banner peringatan & dropdown #kurir_detail_id disabled.
+ * 3. Partisi Valid (Batalkan Penugasan): Order 'Menunggu Kurir' (assigned) dibatalkan via dialog confirm -> order kembali 'Produk Disiapkan', kurir kembali 'available'.
+ * 4. Partisi Valid (Ganti Kurir): Order 'Menunggu Kurir' dialihkan dari Kurir A ke Kurir B -> Kurir A kembali 'available', Kurir B menjadi 'busy'.
+ * 5. Kondisi Batas (Status Terkunci / PBI-20): Order sudah 'Sedang Dikirim' (picked_up) -> panel tampil read-only, dropdown & tombol penugasan tidak tersedia.
+ */
 class Pbi06PenugasanKurirTest extends DuskTestCase
 {
     private const PREFIX = 'DUSK-PBI06-';
@@ -319,5 +329,81 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
         $this->assertSame('Produk Disiapkan', $order->status_pesanan);
         $this->assertNull($shipment->kurir_detail_id);
         $this->assertNull($shipment->assigned_at);
+    }
+
+    /**
+     * TC-04 (Positif - Ganti Kurir):
+     * Admin mengganti kurir dari Kurir A ke Kurir B sebelum paket diambil ->
+     * Kurir A kembali 'available' dan Kurir B menjadi 'busy'.
+     */
+    public function testTc04AdminReassignsCourierViaBrowser(): void
+    {
+        $plainPassword = 'password123';
+        $admin = $this->createDummyUser('admin', '04', $plainPassword);
+        $pembeli = $this->createDummyUser('pembeli', '04');
+        $courierA = $this->createDummyCourier('busy', '04A');
+        $courierB = $this->createDummyCourier('available', '04B');
+        $courierBUser = User::findOrFail($courierB->users_id_users);
+
+        $order = $this->createDummyOrderWithPayment($pembeli, 'REASSIGN-04', 'QRIS', 'paid', 'Menunggu Kurir');
+        $shipment = Shipment::create([
+            'status' => 'assigned',
+            'assigned_at' => now()->subMinutes(10),
+            'orders_id_orders' => $order->id_orders,
+            'kurir_detail_id' => $courierA->id_kurir_detail,
+        ]);
+        $this->createdShipmentIds[] = $shipment->id_shipment;
+
+        $this->browse(function (Browser $browser) use ($admin, $plainPassword, $order, $courierB, $courierBUser) {
+            $this->loginAsAdmin($browser, $admin, $plainPassword);
+
+            $browser->visit('/admin/penugasan-kurir?tab=assigned&selected=' . $order->id_orders)
+                ->waitFor('#kurir_detail_id', 5)
+                ->assertSee($order->order_number)
+                ->select('#kurir_detail_id', (string) $courierB->id_kurir_detail)
+                ->press('Ganti Kurir')
+                ->waitForText('berhasil ditugaskan', 10)
+                ->assertSee("Kurir {$courierBUser->name} berhasil ditugaskan untuk pesanan {$order->order_number}.");
+        });
+
+        $courierA->refresh();
+        $courierB->refresh();
+        $shipment->refresh();
+
+        $this->assertSame('available', $courierA->status);
+        $this->assertSame('busy', $courierB->status);
+        $this->assertSame($courierB->id_kurir_detail, $shipment->kurir_detail_id);
+    }
+
+    /**
+     * TC-05 (Kondisi Batas - Status Terkunci):
+     * Pesanan yang sudah berstatus 'Sedang Dikirim' (picked_up) menampilkan panel read-only
+     * tanpa dropdown pemilihan kurir maupun tombol ubah/batalkan.
+     */
+    public function testTc05LockedOrderShowsReadOnlyPanel(): void
+    {
+        $plainPassword = 'password123';
+        $admin = $this->createDummyUser('admin', '05', $plainPassword);
+        $pembeli = $this->createDummyUser('pembeli', '05');
+        $courier = $this->createDummyCourier('busy', '05');
+
+        $order = $this->createDummyOrderWithPayment($pembeli, 'LOCKED-05', 'QRIS', 'paid', 'Sedang Dikirim');
+        $shipment = Shipment::create([
+            'status' => 'picked_up',
+            'assigned_at' => now()->subMinutes(20),
+            'picked_up_at' => now()->subMinutes(5),
+            'orders_id_orders' => $order->id_orders,
+            'kurir_detail_id' => $courier->id_kurir_detail,
+        ]);
+        $this->createdShipmentIds[] = $shipment->id_shipment;
+
+        $this->browse(function (Browser $browser) use ($admin, $plainPassword, $order) {
+            $this->loginAsAdmin($browser, $admin, $plainPassword);
+
+            $browser->visit('/admin/penugasan-kurir?tab=assigned&selected=' . $order->id_orders)
+                ->assertSee($order->order_number)
+                ->assertSee('Pembaruan status pengiriman dilakukan langsung oleh kurir (PBI-20).')
+                ->assertMissing('#kurir_detail_id');
+        });
     }
 }

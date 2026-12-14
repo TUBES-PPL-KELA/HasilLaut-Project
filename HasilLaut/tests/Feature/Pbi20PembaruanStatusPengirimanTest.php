@@ -349,12 +349,13 @@ class Pbi20PembaruanStatusPengirimanTest extends TestCase
 
     /**
      * TC-04 (Positif):
-     * Kurir dapat menyelesaikan serah terima tanpa foto PoD (opsional)
+     * Kurir menyelesaikan serah terima via JSON API (expectsJson) dengan foto PoD wajib,
      * dan jika kurir berstatus 'offline' maka status kurir tetap 'offline'.
-     * Serta mendukung respons JSON (expectsJson).
      */
-    public function test_tc04_complete_delivery_without_pod_supports_json_and_preserves_offline_status(): void
+    public function test_tc04_complete_delivery_with_pod_supports_json_and_preserves_offline_status(): void
     {
+        Storage::fake('public');
+
         [$kurirUser, $kurir] = $this->createDummyCourier('offline', '04');
         $pembeli = $this->createDummyBuyer('04');
         [$order, $shipment] = $this->createDummyOrderWithShipment(
@@ -366,16 +367,21 @@ class Pbi20PembaruanStatusPengirimanTest extends TestCase
             'paid'
         );
 
+        $podFile = UploadedFile::fake()->image('pod-json.jpg', 400, 300);
+
         $response = $this->actingAs($kurirUser)->postJson(
             route('kurir.tugas.update-status', $order->id_orders),
-            ['action_status' => 'sampai']
+            [
+                'action_status' => 'sampai',
+                'pod_photo' => $podFile,
+            ]
         );
 
         $response->assertOk()
             ->assertJsonPath('status', 'success')
             ->assertJsonPath('data.order_id', $order->id_orders)
-            ->assertJsonPath('data.shipment_status', 'delivered')
-            ->assertJsonPath('data.proof_image', null);
+            ->assertJsonPath('data.order_status', 'Selesai')
+            ->assertJsonPath('data.shipment_status', 'delivered');
 
         $shipment->refresh();
         $kurir->refresh();
@@ -384,7 +390,8 @@ class Pbi20PembaruanStatusPengirimanTest extends TestCase
 
         $this->assertSame('delivered', $shipment->status);
         $this->assertNotNull($shipment->delivered_at);
-        $this->assertNull($shipment->image);
+        $this->assertNotNull($shipment->image);
+        Storage::disk('public')->assertExists($shipment->image);
         $this->assertSame('offline', $kurir->status);
     }
 
@@ -395,14 +402,19 @@ class Pbi20PembaruanStatusPengirimanTest extends TestCase
      */
     public function test_tc05_reject_skipping_from_assigned_directly_to_delivered(): void
     {
+        Storage::fake('public');
+
         [$kurirUser, $kurir] = $this->createDummyCourier('busy', '05');
         $pembeli = $this->createDummyBuyer('05');
         [$order, $shipment] = $this->createDummyOrderWithShipment($pembeli, $kurir, 'SKIP-05', 'assigned');
 
-        // 1. Uji via Web Redirect
+        // 1. Uji via Web Redirect (lampirkan foto valid agar menguji guard urutan transisi)
         $response = $this->actingAs($kurirUser)->post(
             route('kurir.tugas.update-status', $order->id_orders),
-            ['action_status' => 'sampai']
+            [
+                'action_status' => 'sampai',
+                'pod_photo' => UploadedFile::fake()->image('pod-skip-web.jpg'),
+            ]
         );
 
         $response->assertRedirect(route('kurir.tugas.show', $order->id_orders));
@@ -411,7 +423,10 @@ class Pbi20PembaruanStatusPengirimanTest extends TestCase
         // 2. Uji via JSON API (422 Unprocessable Entity)
         $jsonResponse = $this->actingAs($kurirUser)->postJson(
             route('kurir.tugas.update-status', $order->id_orders),
-            ['action_status' => 'sampai']
+            [
+                'action_status' => 'sampai',
+                'pod_photo' => UploadedFile::fake()->image('pod-skip-json.jpg'),
+            ]
         );
 
         $jsonResponse->assertStatus(422)
@@ -430,6 +445,8 @@ class Pbi20PembaruanStatusPengirimanTest extends TestCase
      */
     public function test_tc06_reject_duplicate_or_backward_status_transitions(): void
     {
+        Storage::fake('public');
+
         [$kurirUser, $kurir] = $this->createDummyCourier('busy', '06');
         $pembeli = $this->createDummyBuyer('06');
 
@@ -454,7 +471,10 @@ class Pbi20PembaruanStatusPengirimanTest extends TestCase
 
         $resAgain = $this->actingAs($kurirUser)->postJson(
             route('kurir.tugas.update-status', $doneOrder->id_orders),
-            ['action_status' => 'sampai']
+            [
+                'action_status' => 'sampai',
+                'pod_photo' => UploadedFile::fake()->image('pod-dup.jpg'),
+            ]
         );
         $resAgain->assertStatus(422)->assertJsonPath('status', 'error');
         $this->assertSame('delivered', $doneShipment->fresh()->status);
@@ -462,9 +482,10 @@ class Pbi20PembaruanStatusPengirimanTest extends TestCase
 
     /**
      * TC-07 (Negatif):
-     * Validasi input: menolak action_status tidak valid dan menolak file pod_photo non-gambar.
+     * Validasi input: menolak action_status tidak valid, menolak konfirmasi 'sampai' tanpa foto PoD,
+     * dan menolak file pod_photo non-gambar.
      */
-    public function test_tc07_reject_invalid_action_status_and_non_image_pod_photo(): void
+    public function test_tc07_reject_invalid_action_status_missing_pod_and_non_image_pod_photo(): void
     {
         [$kurirUser, $kurir] = $this->createDummyCourier('busy', '07');
         $pembeli = $this->createDummyBuyer('07');
@@ -478,7 +499,15 @@ class Pbi20PembaruanStatusPengirimanTest extends TestCase
             ]);
         $resAction->assertSessionHasErrors('action_status');
 
-        // 2. pod_photo bukan gambar (PDF)
+        // 2. konfirmasi 'sampai' tanpa melampirkan foto PoD (wajib)
+        $resMissingPod = $this->actingAs($kurirUser)
+            ->from(route('kurir.tugas.show', $order->id_orders))
+            ->post(route('kurir.tugas.update-status', $order->id_orders), [
+                'action_status' => 'sampai',
+            ]);
+        $resMissingPod->assertSessionHasErrors('pod_photo');
+
+        // 3. pod_photo bukan gambar (PDF)
         $fakePdf = UploadedFile::fake()->create('dokumen.pdf', 100, 'application/pdf');
         $resFile = $this->actingAs($kurirUser)
             ->from(route('kurir.tugas.show', $order->id_orders))
