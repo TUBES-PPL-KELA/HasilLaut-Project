@@ -45,6 +45,11 @@ class OrderPackingController extends Controller
         ], true);
     }
 
+    private function isCodOrder(Order $order): bool
+    {
+        return strtoupper((string) optional($order->payment)->payment_method) === 'COD';
+    }
+
     private function resolveOrderStatus(Order $order): string
     {
         if ($this->hasStatusPesananColumn() && !empty($order->status_pesanan)) {
@@ -129,14 +134,18 @@ class OrderPackingController extends Controller
 
         $order->computed_status = $this->resolveOrderStatus($order);
         $isPaid = $this->isPaidOrder($order);
+        $isCod = $this->isCodOrder($order);
         $isAlreadyPacked = $this->isPackedStatus($order->computed_status);
+        $canPrepare = $isPaid || $isCod;
         $totalWeight = $order->orderItems->sum('quantity');
         $buyerNote = $this->extractBuyerNote($order);
 
         return view('admin.packing.show', compact(
             'order',
             'isPaid',
+            'isCod',
             'isAlreadyPacked',
+            'canPrepare',
             'totalWeight',
             'buyerNote'
         ));
@@ -147,9 +156,11 @@ class OrderPackingController extends Controller
         $order = Order::with(['payment', 'shipment'])->findOrFail($id);
         $currentStatus = $this->resolveOrderStatus($order);
         $isPaid = $this->isPaidOrder($order);
+        $isCod = $this->isCodOrder($order);
+        $canPrepare = $isPaid || $isCod;
 
-        // TC-PBI05-003: Tolak jika pesanan belum dibayar / Pending
-        if (!$isPaid) {
+        // TC-PBI05-003: Tolak jika pesanan non-COD belum dibayar / Pending
+        if (!$canPrepare) {
             return redirect()
                 ->route('admin.packing.show', $order->id_orders)
                 ->with('error', 'Pesanan masih berstatus Pending / belum dibayar. Status pengemasan tidak dapat diperbarui.');
