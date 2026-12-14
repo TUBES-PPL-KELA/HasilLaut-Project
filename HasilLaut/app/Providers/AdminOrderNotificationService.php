@@ -29,6 +29,8 @@ class AdminOrderNotificationService
      */
     public function notifyPaymentReceived(Order $order): void
     {
+        $order->loadMissing(['payment', 'pembeliDetail', 'user']);
+
         $orderNumber = $order->order_number ?: "#{$order->id_orders}";
         $buyerName = $this->resolveBuyerName($order);
         $amount = $order->payment?->amount ?? $order->total_amount ?? 0;
