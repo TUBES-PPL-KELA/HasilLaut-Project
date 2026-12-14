@@ -124,5 +124,28 @@ Route::middleware(['auth', 'role:pembeli'])->group(function () {
     Route::match(['put', 'patch'], '/pembeli/cart/{id}', [CartController::class, 'update'])->name('cart.update');
     Route::match(['put', 'patch'], '/keranjang/update/{id}', [CartController::class, 'update']);
     Route::delete('/keranjang/hapus/{id}', [CartController::class, 'destroy'])->name('cart.destroy');
+});
 
+
+/*
+|--------------------------------------------------------------------------
+| 4. AREA KURIR (WAJIB LOGIN & ROLE: KURIR)
+|--------------------------------------------------------------------------
+| Tugas pengiriman aktif, detail tugas, akses WhatsApp pembeli (PBI-21),
+| dan pembaruan status serah terima (PBI-20).
+*/
+Route::middleware(['auth', 'role:kurir'])->prefix('kurir')->name('kurir.')->group(function () {
+    Route::get('/tugas', [KurirDeliveryController::class, 'index'])->name('tugas');
+    Route::get('/tugas/{id}', [KurirDeliveryController::class, 'show'])->name('tugas.show');
+    Route::post('/tugas/{id}/status', [KurirDeliveryController::class, 'updateStatus'])->name('tugas.update-status');
+});
+
+
+/*
+|--------------------------------------------------------------------------
+| 5. AREA ADMIN (WAJIB LOGIN & ROLE: ADMIN)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
 });

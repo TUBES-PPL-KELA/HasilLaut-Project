@@ -6,6 +6,35 @@
     <span class="font-bold text-[#114b4f]">Tugas Pengiriman Aktif</span>
 @endsection
 
+@push('styles')
+<style>
+    /* Memastikan sidebar tertutup di layar < 768px dan tampil sejajar di >= 768px */
+    @media (max-width: 767.98px) {
+        #kurirSidebar:not(.is-open) {
+            transform: translateX(-100%) !important;
+        }
+        #kurirSidebar.is-open {
+            transform: translateX(0) !important;
+        }
+        #kurir-main-wrapper {
+            padding-left: 0 !important;
+        }
+    }
+
+    @media (min-width: 768px) {
+        #kurirSidebar {
+            transform: translateX(0) !important;
+        }
+        #kurirSidebarBackdrop {
+            display: none !important;
+        }
+        #kurir-main-wrapper {
+            padding-left: 16rem !important;
+        }
+    }
+</style>
+@endpush
+
 @section('content')
 @php
     $kurirStatus = strtolower((string) ($kurirDetail->status ?? 'available'));
@@ -28,16 +57,16 @@
     };
 @endphp
 
-<div class="space-y-6">
+<div class="space-y-6 min-w-0">
 
-    {{-- Header Konten: Judul + Badge Status Kurir (tanpa lonceng notifikasi) --}}
+    {{-- Header Konten: Judul + Badge Status Kurir --}}
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
+        <div class="min-w-0">
             <h1 class="text-xl sm:text-2xl font-extrabold text-[#013137]">Tugas Pengiriman Aktif</h1>
             <p class="text-xs text-slate-500 mt-0.5">Kelola antrian penjemputan dan pengiriman pesanan Anda hari ini.</p>
         </div>
 
-        <span class="inline-flex items-center gap-2 self-start sm:self-auto px-3.5 py-1.5 rounded-full border text-xs font-semibold {{ $statusBadge['bg'] }}">
+        <span class="inline-flex items-center gap-2 self-start sm:self-auto px-3.5 py-1.5 rounded-full border text-xs font-semibold shrink-0 {{ $statusBadge['bg'] }}">
             <span class="w-2 h-2 rounded-full {{ $statusBadge['dot'] }}"></span>
             {{ $statusBadge['label'] }}
         </span>
@@ -58,33 +87,33 @@
 
     {{-- 4 Kartu Ringkasan Statistik --}}
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
-            <div class="w-9 h-9 rounded-xl bg-teal-50 text-[#114b4f] flex items-center justify-center mb-3">
-                <i class="bi bi-box-seam text-base"></i>
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-slate-100 text-[#114b4f] flex items-center justify-center mb-3">
+                <i class="fas fa-box text-sm"></i>
             </div>
             <p class="text-2xl font-extrabold text-[#013137]">{{ $stats['tugas_hari_ini'] }}</p>
             <p class="text-xs text-slate-500 mt-1">Tugas Hari Ini</p>
         </div>
 
-        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm min-w-0">
             <div class="w-9 h-9 rounded-xl bg-teal-50 text-[#114b4f] flex items-center justify-center mb-3">
-                <i class="bi bi-truck text-base"></i>
+                <i class="fas fa-truck text-sm"></i>
             </div>
             <p class="text-2xl font-extrabold text-[#013137]">{{ $stats['sedang_dikirim'] }}</p>
             <p class="text-xs text-slate-500 mt-1">Sedang Dikirim</p>
         </div>
 
-        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm min-w-0">
             <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-3">
-                <i class="bi bi-check-circle-fill text-base"></i>
+                <i class="fas fa-check-circle text-sm"></i>
             </div>
             <p class="text-2xl font-extrabold text-[#013137]">{{ $stats['tugas_selesai'] }}</p>
             <p class="text-xs text-slate-500 mt-1">Tugas Selesai</p>
         </div>
 
-        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm min-w-0">
             <div class="w-9 h-9 rounded-xl bg-teal-50 text-[#114b4f] flex items-center justify-center mb-3">
-                <i class="bi bi-cash-coin text-base"></i>
+                <i class="fas fa-money-bill-wave text-sm"></i>
             </div>
             <p class="text-2xl font-extrabold text-[#013137]">
                 Rp {{ number_format($stats['tagihan_cod_aktif'], 0, ',', '.') }}
@@ -94,7 +123,7 @@
     </div>
 
     {{-- Section 1: Pengiriman Berjalan Saat Ini (picked_up) --}}
-    <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-4">
+    <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-4 min-w-0">
         <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-base font-bold text-[#013137]">Pengiriman Berjalan Saat Ini</h2>
             <span class="text-xs font-semibold text-[#114b4f]">Hub Asal: HasilLaut Hub Pangandaran</span>
@@ -113,27 +142,27 @@
                 $orderNum = $order->order_number ?? ('ORD-' . $order->id_orders);
             @endphp
 
-            <div class="rounded-2xl border-2 border-[#114b4f]/70 bg-white p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="rounded-2xl border-2 border-[#114b4f]/70 bg-white p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 min-w-0">
                 {{-- Info Pesanan & Penerima --}}
                 <div class="space-y-1.5 flex-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
-                        <span class="text-sm sm:text-base font-extrabold text-[#013137]">
+                        <span class="text-sm sm:text-base font-extrabold text-[#013137] break-all">
                             #{{ ltrim($orderNum, '#') }}
                         </span>
-                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-[#114b4f] text-white">
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-[#114b4f] text-white shrink-0">
                             Dalam Perjalanan
                         </span>
                     </div>
-                    <p class="text-xs text-slate-600">
+                    <p class="text-xs text-slate-600 break-words">
                         <strong class="text-slate-800">Penerima:</strong> {{ $buyerName }} ({{ $buyerPhone }})
                     </p>
-                    <p class="text-xs text-slate-600 leading-relaxed">
+                    <p class="text-xs text-slate-600 leading-relaxed break-words">
                         <strong class="text-slate-800">Alamat:</strong> {{ $buyerAddress }}
                     </p>
                 </div>
 
                 {{-- Box Metode Bayar & Nominal --}}
-                <div class="rounded-xl px-4 py-3 lg:min-w-[240px] {{ $isCod ? 'bg-amber-50 border border-amber-200' : 'bg-teal-50 border border-teal-200' }}">
+                <div class="rounded-xl px-4 py-3 xl:w-60 shrink-0 {{ $isCod ? 'bg-amber-50 border border-amber-200' : 'bg-teal-50 border border-teal-200' }}">
                     <p class="text-[11px] font-semibold {{ $isCod ? 'text-amber-800' : 'text-teal-800' }}">
                         Metode: {{ $isCod ? 'Cash on Delivery (COD)' : $paymentMethod }}
                     </p>
@@ -142,17 +171,17 @@
                     </p>
                 </div>
 
-                {{-- Tombol Aksi (Auto-scroll ke section sesuai tombol di detail-tugas) --}}
-                <div class="flex flex-col sm:flex-row lg:flex-col gap-2 lg:w-52 shrink-0">
+                {{-- Tombol Aksi --}}
+                <div class="flex flex-col sm:flex-row xl:flex-col gap-2 xl:w-52 shrink-0">
                     <a href="{{ route('kurir.tugas.show', $order->id_orders) }}#konfirmasi-serah-terima"
-                       class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#114b4f] hover:bg-[#0c373a] text-white text-xs font-semibold transition shadow-sm">
-                        <i class="bi bi-check2-square"></i>
+                       class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#114b4f] hover:bg-[#0c373a] text-white text-xs font-semibold transition shadow-sm whitespace-nowrap">
+                        <i class="fas fa-check-square"></i>
                         <span>{{ $isCod ? 'Konfirmasi Selesai & COD' : 'Konfirmasi Selesai' }}</span>
                     </a>
 
                     <a href="{{ route('kurir.tugas.show', $order->id_orders) }}#navigasi-peta"
-                       class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#114b4f] bg-white hover:bg-teal-50 text-[#114b4f] text-xs font-semibold transition">
-                        <i class="bi bi-map"></i>
+                       class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#114b4f] bg-white hover:bg-teal-50 text-[#114b4f] text-xs font-semibold transition whitespace-nowrap">
+                        <i class="fas fa-map"></i>
                         <span>Buka Navigasi Peta</span>
                     </a>
                 </div>
@@ -166,9 +195,9 @@
     </div>
 
     {{-- Section 2: Daftar Tugas Masuk Antrian Hub (assigned) --}}
-    <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-4">
+    <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-4 min-w-0">
         <div class="flex items-center gap-2">
-            <i class="bi bi-list-ul text-[#114b4f] text-lg"></i>
+            <i class="fas fa-list-ul text-[#114b4f] text-sm"></i>
             <h2 class="text-base font-bold text-[#013137]">Daftar Tugas Masuk Antrian Hub</h2>
         </div>
 
@@ -194,7 +223,7 @@
                         @foreach($queuedDeliveries as $shipment)
                             @php
                                 $order = $shipment->order;
-                                 $buyerName = optional(optional($order)->user)->name
+                                $buyerName = optional(optional($order)->user)->name
                                     ?? optional(optional($order)->pembeliDetail)->name
                                     ?? 'Pembeli';
                                 $buyerAddress = optional(optional($order)->pembeliDetail)->address ?? '-';

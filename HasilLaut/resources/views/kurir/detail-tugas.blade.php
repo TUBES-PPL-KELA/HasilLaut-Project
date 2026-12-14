@@ -10,10 +10,40 @@
 
 @push('styles')
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+    #delivery-map {
+        position: relative;
+        z-index: 0;
+        isolation: isolate;
+    }
+    #delivery-map .leaflet-pane,
+    #delivery-map .leaflet-top,
+    #delivery-map .leaflet-bottom {
+        z-index: 1 !important;
+    }
+</style>
 @endpush
 
 @section('content')
-<div class="space-y-6">
+@php
+    $shipStatus = optional($shipment)->status;
+    $statusLabel = match ($shipStatus) {
+        'assigned'  => 'Menunggu Kurir (Siap Diambil)',
+        'picked_up' => 'Dalam Perjalanan ke Lokasi',
+        'delivered' => 'Pesanan Telah Sampai (Selesai)',
+        default     => $order->status_pesanan ?? 'Menunggu Kurir',
+    };
+
+    $canContactWa = $canContactWa ?? (!empty($waPhone) && in_array($shipStatus, ['assigned', 'picked_up'], true));
+    $waUrl = $waUrl ?? ($canContactWa
+        ? 'https://wa.me/' . $waPhone . '?text=' . rawurlencode('Halo Kak ' . ($order->user->name ?? 'Pembeli') . ', saya kurir HasilLaut sedang mengantar pesanan #' . $order->order_number . ' ke lokasi Anda.')
+        : null);
+    $rawPhoneValue = $rawPhone ?? ($pembeliDetail->phone_number ?? optional($order->user)->phone_number ?? null);
+    $telDigits = $rawPhoneValue ? preg_replace('/[^0-9+]/', '', trim($rawPhoneValue)) : '';
+    $telUrl = $telUrl ?? ($telDigits !== '' ? 'tel:' . $telDigits : null);
+@endphp
+
+<div class="space-y-6 min-w-0">
 
     {{-- Notifikasi Sukses / Error --}}
     @if(session('success'))
@@ -38,14 +68,14 @@
         </div>
     @endif
 
-    {{-- Grid Utama 2 Kolom sesuai Desain Figma --}}
+    {{-- Grid Utama 2 Kolom sesuai Desain --}}
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
         {{-- ================= KOLOM KIRI (7 Kolom) ================= --}}
-        <div class="lg:col-span-7 space-y-6">
+        <div class="lg:col-span-7 space-y-6 min-w-0">
 
             {{-- 1. Kartu Navigasi Peta Rute --}}
-             <div id="navigasi-peta" class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm scroll-mt-20">
+            <div id="navigasi-peta" class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm scroll-mt-20 min-w-0">
                 <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <div class="flex items-center gap-2">
                         <i class="bi bi-map text-[#114b4f] text-lg"></i>
@@ -57,14 +87,14 @@
                        target="_blank"
                        rel="noopener noreferrer"
                        id="btn-google-maps"
-                       class="inline-flex items-center gap-2 px-3.5 py-2 bg-[#114b4f] hover:bg-[#0c373a] text-white text-xs font-semibold rounded-xl transition shadow-sm">
+                       class="inline-flex items-center gap-2 px-3.5 py-2 bg-[#114b4f] hover:bg-[#0c373a] text-white text-xs font-semibold rounded-xl transition shadow-sm shrink-0">
                         <i class="bi bi-geo-alt-fill"></i>
                         Buka Rute di Google Maps
                     </a>
                 </div>
 
                 {{-- Peta Interaktif Leaflet --}}
-                <div id="delivery-map" class="w-full h-72 rounded-xl border border-slate-200 z-10"></div>
+                <div id="delivery-map" class="w-full h-72 rounded-xl border border-slate-200 overflow-hidden"></div>
 
                 <div class="mt-3 flex flex-wrap items-center justify-between text-[11px] text-slate-500 gap-2">
                     <span>📍 Titik Asal: <strong>{{ $hubLocation['name'] }}</strong></span>
@@ -73,63 +103,83 @@
             </div>
 
             {{-- 2. Kartu Informasi Kontak & Catatan --}}
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4">
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4 min-w-0">
                 <div class="flex items-center gap-2">
                     <i class="bi bi-person-lines-fill text-[#114b4f] text-lg"></i>
                     <h2 class="font-bold text-slate-900 text-base">Informasi Kontak & Catatan</h2>
                 </div>
 
-                <div class="bg-slate-50/80 border border-slate-100 rounded-2xl p-5 space-y-2.5">
+                <div class="bg-slate-50/90 border border-slate-200/70 rounded-2xl p-5 space-y-2.5">
                     <h3 class="font-bold text-slate-900 text-sm">
-                        {{ $order->user->name ?? 'Hilya Shafwa Najla Abadi' }}
+                        {{ $order->user->name ?? 'Pembeli' }}
                     </h3>
 
-                    <p class="text-xs text-slate-600 leading-relaxed">
+                    <p class="text-xs text-slate-600 leading-relaxed break-words">
                         <strong class="text-slate-800">Alamat Tujuan:</strong>
-                        {{ $pembeliDetail->address ?? 'Jl. Pantai Pangandaran No. 12, RT 02 / RW 05, Pangandaran' }}
+                        {{ $pembeliDetail->address ?? ($order->shipping_address ?? 'Alamat tujuan belum tersedia') }}
                     </p>
 
-                    <p class="text-xs text-slate-600">
+                    <p class="text-xs text-slate-600 break-words">
                         <strong class="text-slate-800">No. Telepon:</strong>
-                        {{ $pembeliDetail->phone_number ?? '+62 812-3456-7890' }}
+                        {{ $rawPhoneValue ?: 'Belum diisi' }}
                     </p>
 
                     {{-- Box Catatan dari Pembeli --}}
-                    <div class="mt-3 bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-amber-900">
-                        <i class="bi bi-sticky-fill text-amber-600 mt-0.5"></i>
-                        <p class="leading-relaxed">
+                    <div class="mt-3 bg-amber-50 border border-amber-200/90 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-amber-900">
+                        <i class="bi bi-sticky-fill text-amber-600 mt-0.5 shrink-0"></i>
+                        <p class="leading-relaxed break-words">
                             <strong>Catatan dari Pembeli:</strong>
-                            {{ $order->notes ?? 'Tolong letakkan paket di dekat pagar / bel rumah ditekan dua kali ya kak. Terima kasih!' }}
+                            {{ $order->notes ?? 'Tidak ada catatan tambahan dari pembeli.' }}
                         </p>
                     </div>
                 </div>
 
-                {{-- Tombol Hubungi Pembeli via WhatsApp --}}
-                <a href="https://wa.me/{{ $waPhone }}?text={{ urlencode('Halo Kak ' . ($order->user->name ?? 'Pembeli') . ', saya kurir HasilLaut sedang mengantar pesanan #' . $order->order_number . ' ke lokasi Anda.') }}"
-                   target="_blank"
-                   rel="noopener noreferrer"
-                   class="w-full py-3 px-4 bg-[#10b981] hover:bg-[#059669] text-white font-semibold text-xs sm:text-sm rounded-xl transition shadow-sm flex items-center justify-center gap-2">
-                    <i class="bi bi-whatsapp text-base"></i>
-                    Hubungi Pembeli via WhatsApp
-                </a>
+                {{-- Akses Komunikasi WhatsApp Pembeli (PBI-21) --}}
+                @if(in_array($shipStatus, ['assigned', 'picked_up'], true))
+                    @if($canContactWa && $waUrl)
+                        <a href="{{ $waUrl }}"
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           id="btn-contact-wa"
+                           class="w-full py-3 px-4 bg-[#10b981] hover:bg-[#059669] text-white font-semibold text-xs sm:text-sm rounded-xl transition shadow-sm flex items-center justify-center gap-2">
+                            <i class="bi bi-whatsapp text-base"></i>
+                            Hubungi Pembeli via WhatsApp
+                        </a>
+                    @else
+                        <div class="space-y-2.5">
+                            <button type="button"
+                                    disabled
+                                    id="btn-contact-wa-disabled"
+                                    class="w-full py-3 px-4 bg-slate-200 text-slate-500 font-semibold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed">
+                                <i class="bi bi-whatsapp text-base"></i>
+                                Hubungi Pembeli via WhatsApp
+                            </button>
+
+                            <div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs space-y-2">
+                                <p class="font-medium">
+                                    ⚠️ Nomor WhatsApp pembeli belum diisi atau formatnya tidak valid.
+                                </p>
+                                @if($telUrl)
+                                    <a href="{{ $telUrl }}"
+                                       id="btn-call-phone"
+                                       class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold rounded-lg transition">
+                                        <i class="bi bi-telephone-fill"></i>
+                                        Panggilan Telepon Reguler ({{ $rawPhoneValue }})
+                                    </a>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
+                @endif
             </div>
 
         </div>
 
         {{-- ================= KOLOM KANAN (5 Kolom) ================= --}}
-        <div class="lg:col-span-5 space-y-6">
+        <div class="lg:col-span-5 space-y-6 min-w-0">
 
-                        {{-- 3. Kartu Perbarui Status Serah Terima (PBI-20) --}}
-            @php
-                $shipStatus = optional($shipment)->status;
-                $statusLabel = match ($shipStatus) {
-                    'assigned'  => 'Menunggu Kurir (Siap Diambil)',
-                    'picked_up' => 'Sedang Dikirim',
-                    'delivered' => 'Pesanan Telah Sampai (Selesai)',
-                    default     => $order->status_pesanan ?? 'Menunggu Kurir',
-                };
-            @endphp
-           <div id="konfirmasi-serah-terima" class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4 scroll-mt-20">
+            {{-- 3. Kartu Perbarui Status Serah Terima (PBI-20) --}}
+            <div id="konfirmasi-serah-terima" class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4 scroll-mt-20 min-w-0">
                 <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2">
                         <i class="bi bi-clipboard-check text-[#114b4f] text-lg"></i>
@@ -139,26 +189,26 @@
 
                 <div class="bg-[#edf6f5] border border-[#d6ebe9] rounded-2xl p-4 space-y-3">
                     <p class="text-xs font-bold text-[#114b4f]">
-                        Status Saat Ini: {{ $statusLabel }}
+                        Status: {{ $statusLabel }}
                     </p>
 
                     {{-- Riwayat Waktu Perubahan Status --}}
-                    <div class="bg-white/80 rounded-xl p-3 space-y-1.5 text-[11px] text-slate-600 border border-[#d6ebe9]">
-                        <div class="flex justify-between">
+                    <div class="bg-white/90 rounded-xl p-3 space-y-1.5 text-[11px] text-slate-600 border border-[#d6ebe9]">
+                        <div class="flex justify-between gap-2">
                             <span>Ditugaskan Admin:</span>
-                            <strong class="text-slate-800">
+                            <strong class="text-slate-800 text-right">
                                 {{ optional($shipment->assigned_at)?->format('d M Y, H:i') ? $shipment->assigned_at->format('d M Y, H:i') . ' WIB' : '-' }}
                             </strong>
                         </div>
-                        <div class="flex justify-between">
+                        <div class="flex justify-between gap-2">
                             <span>Sedang Dikirim:</span>
-                            <strong class="text-slate-800">
+                            <strong class="text-slate-800 text-right">
                                 {{ optional($shipment->picked_up_at)?->format('d M Y, H:i') ? $shipment->picked_up_at->format('d M Y, H:i') . ' WIB' : 'Belum dikonfirmasi' }}
                             </strong>
                         </div>
-                        <div class="flex justify-between">
+                        <div class="flex justify-between gap-2">
                             <span>Pesanan Telah Sampai:</span>
-                            <strong class="text-slate-800">
+                            <strong class="text-slate-800 text-right">
                                 {{ optional($shipment->delivered_at)?->format('d M Y, H:i') ? $shipment->delivered_at->format('d M Y, H:i') . ' WIB' : 'Belum selesai' }}
                             </strong>
                         </div>
@@ -172,13 +222,13 @@
                             <button type="submit"
                                     class="w-full py-3 px-4 bg-[#1b4d4e] hover:bg-[#133839] text-white font-semibold text-xs sm:text-sm rounded-xl transition flex items-center justify-center gap-2 shadow-sm cursor-pointer">
                                 <i class="bi bi-truck"></i>
-                                1. Konfirmasi "Sedang Dikirim"
+                                1. Konfirmasi "Pesanan Dikirim"
                             </button>
                         </form>
                     @else
-                        <div class="w-full py-2.5 px-4 bg-emerald-100/70 text-emerald-800 font-semibold text-xs rounded-xl flex items-center justify-center gap-2">
+                        <div class="w-full py-2.5 px-4 bg-emerald-100/80 text-emerald-800 font-semibold text-xs rounded-xl flex items-center justify-center gap-2">
                             <i class="bi bi-check-circle-fill"></i>
-                            1. Sedang Dikirim (Terkonfirmasi)
+                            1. Pesanan Dikirim (Terkonfirmasi)
                         </div>
                     @endif
 
@@ -192,10 +242,10 @@
                                    class="block w-full bg-white border-2 border-dashed border-slate-300 hover:border-[#114b4f] rounded-xl p-4 text-center cursor-pointer transition">
                                 <i class="bi bi-camera text-slate-500 text-xl block mb-1"></i>
                                 <span id="pod-filename" class="block text-xs font-bold text-slate-700">
-                                    Ambil / Unggah Foto Bukti Terima (PoD)
+                                    Unggah Foto Bukti Terima (PoD)
                                 </span>
                                 <span class="block text-[11px] text-slate-400 mt-0.5">
-                                    Wajib dilampirkan • Buka kamera belakang di HP (JPG/PNG, maks 2 MB)
+                                    Foto paket di lokasi sebelum diserahkan (JPG/PNG, maks 2 MB)
                                 </span>
                                 <input type="file"
                                        id="pod_photo"
@@ -217,7 +267,7 @@
                             <button type="submit"
                                     class="w-full py-3 px-4 bg-[#10b981] hover:bg-[#059669] text-white font-semibold text-xs sm:text-sm rounded-xl transition flex items-center justify-center gap-2 shadow-sm cursor-pointer">
                                 <i class="bi bi-check2-square"></i>
-                                2. Konfirmasi "Pesanan Telah Sampai"
+                                2. Konfirmasi "Pesanan Sudah Sampai"
                             </button>
                         </form>
                     @elseif($shipStatus === 'assigned')
@@ -225,12 +275,12 @@
                                 disabled
                                 class="w-full py-2.5 px-4 bg-slate-200 text-slate-500 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 cursor-not-allowed">
                             <i class="bi bi-lock"></i>
-                            2. Konfirmasi "Pesanan Telah Sampai" (Selesaikan Tahap 1 dulu)
+                            2. Konfirmasi "Pesanan Sudah Sampai" (Selesaikan Tahap 1 dulu)
                         </button>
                     @else
                         <div class="w-full py-2.5 px-4 bg-emerald-600 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-2">
                             <i class="bi bi-patch-check-fill"></i>
-                            2. Pesanan Telah Sampai (Serah Terima Selesai)
+                            2. Pesanan Sudah Sampai (Serah Terima Selesai)
                         </div>
 
                         @if($shipment->image)
@@ -244,9 +294,9 @@
                     @endif
                 </div>
             </div>
-            
+
             {{-- 4. Kartu Rincian Pesanan --}}
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4">
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4 min-w-0">
                 <div class="flex items-center gap-2">
                     <i class="bi bi-receipt text-[#114b4f] text-lg"></i>
                     <h2 class="font-bold text-slate-900 text-base">Rincian Pesanan #{{ $order->order_number }}</h2>
@@ -256,20 +306,20 @@
                     {{-- Daftar Produk yang Dipesan --}}
                     <div class="space-y-2.5 pb-3">
                         @foreach($order->orderItems as $item)
-                            <div class="flex items-center justify-between text-slate-600">
+                            <div class="flex items-center justify-between gap-3 text-slate-600">
                                 <span>
                                     {{ $item->product->name ?? 'Produk Hasil Laut' }}
                                     ({{ rtrim(rtrim(number_format($item->quantity, 2, ',', '.'), '0'), ',') }} kg)
                                 </span>
-                                <span class="font-medium text-slate-800">
+                                <span class="font-medium text-slate-800 shrink-0">
                                     Rp {{ number_format($item->price * $item->quantity, 0, ',', '.') }}
                                 </span>
                             </div>
                         @endforeach
 
-                        <div class="flex items-center justify-between text-slate-600">
+                        <div class="flex items-center justify-between gap-3 text-slate-600">
                             <span>Ongkos Kirim Kurir Internal</span>
-                            <span class="font-medium text-slate-800">
+                            <span class="font-medium text-slate-800 shrink-0">
                                 Rp {{ number_format($order->shipping_cost ?? 15000, 0, ',', '.') }}
                             </span>
                         </div>
@@ -277,20 +327,20 @@
                         @php
                             $serviceFee = max(0, ($order->total_amount ?? 0) - ($order->subtotal_amount ?? 0) - ($order->shipping_cost ?? 0));
                         @endphp
-                        <div class="flex items-center justify-between text-slate-600">
+                        <div class="flex items-center justify-between gap-3 text-slate-600">
                             <span>Biaya Layanan & Penanganan</span>
-                            <span class="font-medium text-slate-800">
+                            <span class="font-medium text-slate-800 shrink-0">
                                 Rp {{ number_format($serviceFee, 0, ',', '.') }}
                             </span>
                         </div>
                     </div>
 
                     {{-- Total Tagihan --}}
-                    <div class="pt-3.5 flex items-center justify-between">
+                    <div class="pt-3.5 flex items-center justify-between gap-3">
                         <span class="font-bold text-sm text-slate-900">
                             Total Tagihan ({{ $order->payment->payment_method ?? 'COD' }})
                         </span>
-                        <span class="font-extrabold text-base text-[#114b4f]">
+                        <span class="font-extrabold text-base text-[#114b4f] shrink-0">
                             Rp {{ number_format($order->total_amount, 0, ',', '.') }}
                         </span>
                     </div>
@@ -310,8 +360,9 @@
         const hubLng = {{ $hubLocation['lng'] }};
         const destLat = {{ $destLat }};
         const destLng = {{ $destLng }};
+        const buyerName = @json($order->user->name ?? 'Pembeli');
+        const buyerAddress = @json($pembeliDetail->address ?? ($order->shipping_address ?? 'Lokasi Tujuan'));
 
-        // Inisialisasi Peta Leaflet
         const map = L.map('delivery-map');
 
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -319,18 +370,15 @@
             attribution: '&copy; OpenStreetMap'
         }).addTo(map);
 
-        // Marker 1: HasilLaut Hub Pangandaran
         L.marker([hubLat, hubLng])
             .addTo(map)
-            .bindPopup('<strong>{{ $hubLocation['name'] }}</strong><br>Titik Keberangkatan Kurir');
+            .bindPopup(@json('<strong>' . $hubLocation['name'] . '</strong><br>Titik Keberangkatan Kurir'));
 
-        // Marker 2: Lokasi Tujuan Pembeli
         L.marker([destLat, destLng])
             .addTo(map)
-            .bindPopup('<strong>Tujuan: {{ $order->user->name ?? "Pembeli" }}</strong><br>{{ addslashes($pembeliDetail->address ?? "Pangandaran") }}')
+            .bindPopup('<strong>Tujuan: ' + buyerName + '</strong><br>' + buyerAddress)
             .openPopup();
 
-        // Garis Rute antara Hub dan Lokasi Pembeli
         const routeLine = L.polyline([
             [hubLat, hubLng],
             [destLat, destLng]
@@ -340,8 +388,9 @@
             opacity: 0.85
         }).addTo(map);
 
-        // Otomatis sesuaikan zoom agar kedua pin terlihat proporsional
         map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
+
+        setTimeout(() => map.invalidateSize(), 200);
     });
 
     function previewPodPhoto(input) {
