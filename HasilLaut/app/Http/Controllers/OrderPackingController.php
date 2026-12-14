@@ -27,6 +27,12 @@ class OrderPackingController extends Controller
         ], true);
     }
 
+    private function isCodOrder(Order $order): bool
+    {
+        $method = strtolower(trim((string) ($order->payment->payment_method ?? '')));
+        return str_contains($method, 'cod');
+    }
+
     private function isPaidOrder(Order $order): bool
     {
         if ($order->payment && $order->payment->status === 'paid') {
@@ -43,6 +49,14 @@ class OrderPackingController extends Controller
             'sedang dikirim',
             'selesai',
         ], true);
+    }
+
+    /**
+     * Pesanan boleh disiapkan jika sudah Dibayar (lunas) ATAU metode pembayarannya COD.
+     */
+    private function canBePrepared(Order $order): bool
+    {
+        return $this->isPaidOrder($order) || $this->isCodOrder($order);
     }
 
     private function resolveOrderStatus(Order $order): string
@@ -64,7 +78,7 @@ class OrderPackingController extends Controller
             };
         }
 
-        if ($order->payment && $order->payment->status === 'paid') {
+        if ($this->isPaidOrder($order)) {
             return 'Dibayar';
         }
 
@@ -94,22 +108,24 @@ class OrderPackingController extends Controller
             ->get()
             ->map(function (Order $order) {
                 $order->computed_status = $this->resolveOrderStatus($order);
+                $order->is_cod_flag = $this->isCodOrder($order);
                 $order->is_paid_flag = $this->isPaidOrder($order);
+                $order->can_prepare_flag = $this->canBePrepared($order);
                 $order->is_packed_flag = $this->isPackedStatus($order->computed_status);
                 return $order;
             });
 
         $counts = [
-            'all'           => $allOrders->count(),
-            'dibayar'       => $allOrders->where('computed_status', 'Dibayar')->count(),
-            'disiapkan'     => $allOrders->filter(fn (Order $o) => $o->is_packed_flag)->count(),
-            'pending'       => $allOrders->whereIn('computed_status', ['Pending', 'Menunggu Pembayaran'])->count(),
+            'all'       => $allOrders->count(),
+            'dibayar'   => $allOrders->filter(fn (Order $o) => !$o->is_packed_flag && $o->can_prepare_flag)->count(),
+            'disiapkan' => $allOrders->filter(fn (Order $o) => $o->is_packed_flag)->count(),
+            'pending'   => $allOrders->filter(fn (Order $o) => !$o->is_packed_flag && !$o->can_prepare_flag)->count(),
         ];
 
         $orders = match ($statusFilter) {
-            'dibayar'   => $allOrders->where('computed_status', 'Dibayar')->values(),
+            'dibayar'   => $allOrders->filter(fn (Order $o) => !$o->is_packed_flag && $o->can_prepare_flag)->values(),
             'disiapkan' => $allOrders->filter(fn (Order $o) => $o->is_packed_flag)->values(),
-            'pending'   => $allOrders->whereIn('computed_status', ['Pending', 'Menunggu Pembayaran'])->values(),
+            'pending'   => $allOrders->filter(fn (Order $o) => !$o->is_packed_flag && !$o->can_prepare_flag)->values(),
             default     => $allOrders,
         };
 
@@ -128,14 +144,18 @@ class OrderPackingController extends Controller
         ])->findOrFail($id);
 
         $order->computed_status = $this->resolveOrderStatus($order);
+        $isCod = $this->isCodOrder($order);
         $isPaid = $this->isPaidOrder($order);
+        $canPrepare = $this->canBePrepared($order);
         $isAlreadyPacked = $this->isPackedStatus($order->computed_status);
         $totalWeight = $order->orderItems->sum('quantity');
         $buyerNote = $this->extractBuyerNote($order);
 
         return view('admin.packing.show', compact(
             'order',
+            'isCod',
             'isPaid',
+            'canPrepare',
             'isAlreadyPacked',
             'totalWeight',
             'buyerNote'
@@ -146,13 +166,12 @@ class OrderPackingController extends Controller
     {
         $order = Order::with(['payment', 'shipment'])->findOrFail($id);
         $currentStatus = $this->resolveOrderStatus($order);
-        $isPaid = $this->isPaidOrder($order);
+        $canPrepare = $this->canBePrepared($order);
 
-        // TC-PBI05-003: Tolak jika pesanan belum dibayar / Pending
-        if (!$isPaid) {
+        if (!$canPrepare) {
             return redirect()
                 ->route('admin.packing.show', $order->id_orders)
-                ->with('error', 'Pesanan masih berstatus Pending / belum dibayar. Status pengemasan tidak dapat diperbarui.');
+                ->with('error', 'Pesanan non-COD masih berstatus Pending / belum dibayar. Status pengemasan tidak dapat diperbarui.');
         }
 
         if ($this->isPackedStatus($currentStatus)) {
