@@ -2,36 +2,42 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Http\Request;
+use App\DataTransferObjects\Coordinate;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\FlashSaleItem;
 use App\Models\Product;
+use App\Services\CartService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CartController extends Controller
 {
-    public function index()
+    public function __construct(
+        private readonly CartService $cartService,
+    ) {}
+
+    public function index(Request $request)
     {
-        $userId = Auth::id();
+        $userId = (int) Auth::id();
         $cart = Cart::where('users_id_users', $userId)->first();
 
-        $cartItems = $cart
-            ? CartItem::with(['product', 'flashSaleItem.discount'])->where('carts_id_carts', $cart->id_carts)->get()
-            : collect();
+        [$origin, $destination] = $this->resolveCoordinates($userId, $cart);
 
+        $summary = $this->cartService->getCartSummary(
+            $userId,
+            $request->query('search'),
+            $origin,
+            $destination
+        );
+
+        $cartItems = $summary['items'];
         $isCartEmpty = $cartItems->isEmpty();
-
-        $totalHarga = $cartItems->sum(function ($item) {
-            return $item->quantity * ($item->effective_price ?? $item->product->price ?? 0);
-        });
-
-        $totalBerat = $cartItems->sum(function ($item) {
-            $beratPerItem = $item->product->weight ?? $item->product->berat ?? 1;
-            return $item->quantity * $beratPerItem;
-        });
-
-        $estimasiOngkir = $this->hitungEstimasiOngkir($cartItems, $userId);
+        $totalHarga = $summary['subtotal'];
+        $totalBerat = $summary['total_weight_kg'];
+        $estimasiOngkir = (int) ($summary['shipping']['cost'] ?? 0);
         $totalBelanja = $totalHarga + $estimasiOngkir;
 
         return view('pembeli.cart', compact(
@@ -43,6 +49,139 @@ class CartController extends Controller
             'totalBelanja',
             'cart'
         ));
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'product_id' => 'required|exists:product,id_product',
+            'flash_sale_item_id' => 'nullable|exists:flash_sale_item,id_flash_sale_item',
+            'quantity' => 'nullable|integer|min:1',
+        ]);
+
+        $userId = (int) Auth::id();
+        $productId = (int) $validated['product_id'];
+        $qty = (int) ($validated['quantity'] ?? 1);
+        $flashSaleId = $validated['flash_sale_item_id'] ?? null;
+
+        try {
+            if ($flashSaleId) {
+                $flashSale = FlashSaleItem::findOrFail($flashSaleId);
+                if ($flashSale->stock < $qty) {
+                    return back()->with('error', 'Maaf, stok promo produk ini sudah tidak mencukupi.');
+                }
+
+                $cart = Cart::firstOrCreate(['users_id_users' => $userId]);
+                $existingItem = CartItem::where('carts_id_carts', $cart->id_carts)
+                    ->where('product_id_product', $productId)
+                    ->where('flash_sale_item_id', $flashSaleId)
+                    ->first();
+
+                $newQty = ($existingItem?->quantity ?? 0) + $qty;
+                if ($newQty > $flashSale->stock) {
+                    return back()->with('error', 'Jumlah di keranjang melebihi sisa stok Flash Sale (' . $flashSale->stock . ' kg).');
+                }
+
+                if ($existingItem) {
+                    $existingItem->update(['quantity' => $newQty]);
+                } else {
+                    CartItem::create([
+                        'carts_id_carts' => $cart->id_carts,
+                        'product_id_product' => $productId,
+                        'flash_sale_item_id' => $flashSaleId,
+                        'quantity' => $qty,
+                    ]);
+                }
+            } else {
+                $this->cartService->addItem($userId, $productId, $qty);
+            }
+        } catch (ValidationException $e) {
+            return back()->with('error', collect($e->errors())->flatten()->first() ?? 'Stok produk tidak mencukupi.');
+        }
+
+        if ($request->input('redirect_to') === 'checkout') {
+            return redirect()->route('pembeli.checkout.index');
+        }
+
+        return back()->with('success', 'Produk berhasil ditambahkan ke keranjang!');
+    }
+
+    public function buyNow(Request $request)
+    {
+        $validated = $request->validate([
+            'product_id' => 'required|exists:product,id_product',
+            'flash_sale_item_id' => 'nullable|exists:flash_sale_item,id_flash_sale_item',
+            'quantity' => 'nullable|numeric|min:1',
+        ]);
+
+        $userId = (int) Auth::id();
+        $productId = (int) $validated['product_id'];
+        $qty = (int) ($validated['quantity'] ?? 1);
+        $flashSaleId = $validated['flash_sale_item_id'] ?? null;
+
+        try {
+            if ($flashSaleId) {
+                $flashSale = FlashSaleItem::findOrFail($flashSaleId);
+                if ($flashSale->stock < $qty) {
+                    return back()->with('error', 'Maaf, stok promo produk ini sudah tidak mencukupi.');
+                }
+                $price = $flashSale->price ?? $flashSale->harga ?? 0;
+            } else {
+                $direct = $this->cartService->buyNow($userId, $productId, $qty);
+                $price = $direct['product']->price ?? 0;
+            }
+        } catch (ValidationException $e) {
+            return back()->with('error', collect($e->errors())->flatten()->first() ?? 'Stok produk tidak mencukupi.');
+        }
+
+        session()->put('direct_checkout', [
+            'product_id' => $productId,
+            'flash_sale_item_id' => $flashSaleId,
+            'quantity' => $qty,
+            'price' => $price,
+        ]);
+
+        return redirect('/pembeli/checkout');
+    }
+
+    public function update(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'quantity' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $userId = (int) Auth::id();
+        $quantity = (int) $validated['quantity'];
+
+        $cartItem = CartItem::with(['flashSaleItem', 'product'])
+            ->whereHas('cart', fn ($q) => $q->where('users_id_users', $userId))
+            ->findOrFail($id);
+
+        if ($quantity === 0) {
+            $cartItem->delete();
+            return redirect()->back()->with('success', 'Item dihapus dari keranjang.');
+        }
+
+        if ($cartItem->flashSaleItem && $quantity > $cartItem->flashSaleItem->stock) {
+            return redirect()->back()->with('error', 'Maksimal pembelian promo ini adalah ' . $cartItem->flashSaleItem->stock . ' kg.');
+        }
+
+        try {
+            $this->cartService->updateItemQuantity($userId, (int) $id, $quantity);
+        } catch (ValidationException $e) {
+            return redirect()->back()->with('error', collect($e->errors())->flatten()->first() ?? 'Kuantitas melebihi stok.');
+        }
+
+        return redirect()->back()->with('success', 'Kuantitas keranjang berhasil diperbarui!');
+    }
+
+    public function destroy($id)
+    {
+        $cartItem = CartItem::whereHas('cart', fn ($q) => $q->where('users_id_users', Auth::id()))
+            ->findOrFail($id);
+        $cartItem->delete();
+
+        return redirect()->back()->with('success', 'Item berhasil dihapus dari keranjang!');
     }
 
     public function checkout(Request $request)
@@ -68,251 +207,44 @@ class CartController extends Controller
         return view('pembeli.checkout');
     }
 
-    private function hitungEstimasiOngkir($cartItems, $userId): int
+    /**
+     * @return array{0: ?Coordinate, 1: ?Coordinate}
+     */
+    private function resolveCoordinates(int $userId, ?Cart $cart): array
     {
-        if ($cartItems->isEmpty()) {
-            return 0;
-        }
-
-        $pembeliDetail = \DB::table('pembeli_detail')
+        $pembeliDetail = DB::table('pembeli_detail')
             ->where('users_id_users', $userId)
             ->first();
 
-        // Sesuaikan nama kunci (lowercase) dan koordinat Hub sesuai data di tabel product
+        if (
+            !$pembeliDetail
+            || is_null($pembeliDetail->latitude)
+            || is_null($pembeliDetail->longitude)
+        ) {
+            return [null, null];
+        }
+
+        $destination = new Coordinate(
+            (float) $pembeliDetail->latitude,
+            (float) $pembeliDetail->longitude
+        );
+
         $hubCoords = [
-            'pangandaran' => ['lat' => -7.6889, 'lng' => 108.6506],
-            'cirebon'     => ['lat' => -6.7320, 'lng' => 108.5523],
+            'pangandaran' => new Coordinate(-7.6889, 108.6506),
+            'cirebon'     => new Coordinate(-6.7320, 108.5523),
         ];
 
-        $totalOngkir = 0;
+        $firstProduct = $cart
+            ? CartItem::with('product')->where('carts_id_carts', $cart->id_carts)->first()?->product
+            : null;
 
-        $groupedByHub = $cartItems->groupBy(function ($item) {
-            return $item->product->hub_id
-                ?? $item->product->id_hub
-                ?? $item->product->hub_name
-                ?? 'default-hub';
-        });
-
-        foreach ($groupedByHub as $hubKey => $itemsInHub) {
-            $beratHub = $itemsInHub->sum(function ($item) {
-                $berat = $item->product->weight ?? $item->product->berat ?? 1;
-                return $item->quantity * $berat;
-            });
-
-            $firstProduct = $itemsInHub->first()->product;
-
-            $jarakKm = $firstProduct->distance_km
-                ?? $firstProduct->jarak_km
-                ?? null;
-
-            if (
-                $jarakKm === null
-                && $pembeliDetail
-                && !is_null($pembeliDetail->latitude)
-                && !is_null($pembeliDetail->longitude)
-            ) {
-                $hubNameLower = strtolower(trim((string) ($firstProduct->hub_name ?? '')));
-
-                foreach ($hubCoords as $namaHub => $coord) {
-                    if ($hubNameLower !== '' && str_contains($hubNameLower, $namaHub)) {
-                        $jarakKm = $this->hitungJarakHaversine(
-                            (float) $pembeliDetail->latitude,
-                            (float) $pembeliDetail->longitude,
-                            (float) $coord['lat'],
-                            (float) $coord['lng']
-                        );
-                        break;
-                    }
-                }
-            }
-
-            $zona = strtolower((string) (
-                $firstProduct->shipping_zone
-                ?? $firstProduct->zona
-                ?? ''
-            ));
-
-            if ($jarakKm !== null) {
-                $jarakKm = (float) $jarakKm;
-
-                if ($jarakKm <= 15) {
-                    $tarifHub = 10000;
-                } elseif ($jarakKm <= 50) {
-                    $tarifHub = 15000 + (ceil($jarakKm - 15) * 1000);
-                } else {
-                    $tarifHub = 25000 + (ceil($jarakKm - 50) * 1500) + (max(0, ceil($beratHub - 2)) * 2000);
-                }
-            } elseif ($zona !== '') {
-                $tarifZona = match ($zona) {
-                    'zona_1', 'zona 1', 'lokal', 'dekat' => 10000,
-                    'zona_2', 'zona 2', 'regional', 'menengah' => 15000,
-                    'zona_3', 'zona 3', 'luar_kota', 'jauh' => 25000,
-                    default => 15000,
-                };
-
-                $biayaBeratTambahan = $beratHub > 2 ? (ceil($beratHub - 2) * 2000) : 0;
-                $tarifHub = $tarifZona + $biayaBeratTambahan;
-            } else {
-                $tarifHub = 15000;
-            }
-
-            $totalOngkir += (int) $tarifHub;
-        }
-
-        return (int) $totalOngkir;
-    }
-
-    private function hitungJarakHaversine(float $lat1, float $lon1, float $lat2, float $lon2): float
-    {
-        $earthRadius = 6371;
-        $dLat = deg2rad($lat2 - $lat1);
-        $dLon = deg2rad($lon2 - $lon1);
-
-        $a = sin($dLat / 2) * sin($dLat / 2)
-            + cos(deg2rad($lat1)) * cos(deg2rad($lat2))
-            * sin($dLon / 2) * sin($dLon / 2);
-
-        $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
-
-        return round($earthRadius * $c, 2);
-    }
-
-    public function store(Request $request)
-    {
-        $request->validate([
-            'product_id' => 'required|exists:product,id_product',
-            'flash_sale_item_id' => 'nullable|exists:flash_sale_item,id_flash_sale_item',
-            'quantity' => 'nullable|integer|min:1',
-        ]);
-
-        $userId = Auth::id();
-        $qty = (int) $request->input('quantity', 1);
-        $flashSaleId = $request->input('flash_sale_item_id');
-
-        $product = Product::with('inventoryBatches')->findOrFail($request->product_id);
-        $totalStock = $product->inventoryBatches->sum('stock');
-
-        if ($flashSaleId) {
-            $flashSale = FlashSaleItem::findOrFail($flashSaleId);
-            if ($flashSale->stock < $qty) {
-                return back()->with('error', 'Maaf, stok promo produk ini sudah tidak mencukupi.');
-            }
-        } else {
-            if ($totalStock < $qty) {
-                return back()->with('error', 'Maaf, stok produk ini sedang kosong.');
+        $hubNameLower = strtolower(trim((string) ($firstProduct->hub_name ?? '')));
+        foreach ($hubCoords as $namaHub => $coord) {
+            if ($hubNameLower !== '' && str_contains($hubNameLower, $namaHub)) {
+                return [$coord, $destination];
             }
         }
 
-        $cart = Cart::firstOrCreate(['users_id_users' => $userId]);
-
-        $existingItem = CartItem::where('carts_id_carts', $cart->id_carts)
-            ->where('product_id_product', $request->product_id)
-            ->where('flash_sale_item_id', $flashSaleId)
-            ->first();
-
-        if ($existingItem) {
-            $newQty = $existingItem->quantity + $qty;
-
-            if ($flashSaleId && isset($flashSale) && $newQty > $flashSale->stock) {
-                return back()->with('error', 'Jumlah di keranjang melebihi sisa stok Flash Sale (' . $flashSale->stock . ' kg).');
-            }
-
-            if (!$flashSaleId && $newQty > $totalStock) {
-                return back()->with('error', 'Jumlah di keranjang melebihi sisa stok gudang! Sisa stok: ' . $totalStock . ' kg.');
-            }
-
-            $existingItem->update(['quantity' => $newQty]);
-        } else {
-            CartItem::create([
-                'carts_id_carts' => $cart->id_carts,
-                'product_id_product' => $request->product_id,
-                'flash_sale_item_id' => $flashSaleId,
-                'quantity' => $qty,
-            ]);
-        }
-
-        // Langsung arahkan ke checkout jika tombol "Beli Sekarang" ditekan
-        if ($request->input('redirect_to') === 'checkout') {
-            return redirect()->route('pembeli.checkout.index');
-        }
-
-        return back()->with('success', 'Produk berhasil ditambahkan ke keranjang!');
-    }
-
-    public function buyNow(Request $request)
-    {
-        $request->validate([
-            'product_id' => 'required|exists:product,id_product',
-            'flash_sale_item_id' => 'nullable|exists:flash_sale_item,id_flash_sale_item',
-            'quantity' => 'nullable|numeric|min:1',
-        ]);
-
-        $qty = $request->input('quantity', 1);
-        $flashSaleId = $request->input('flash_sale_item_id');
-
-        if ($flashSaleId) {
-            $flashSale = FlashSaleItem::findOrFail($flashSaleId);
-            if ($flashSale->stock < $qty) {
-                return back()->with('error', 'Maaf, stok promo produk ini sudah tidak mencukupi.');
-            }
-            $price = $flashSale->price ?? $flashSale->harga ?? 0;
-        } else {
-            $product = Product::with('inventoryBatches')->findOrFail($request->product_id);
-            $totalStock = $product->inventoryBatches->sum('stock');
-            if ($totalStock < $qty) {
-                return back()->with('error', 'Maaf, stok produk ini sedang kosong.');
-            }
-            $price = $product->price ?? 0;
-        }
-
-        session()->put('direct_checkout', [
-            'product_id' => $request->product_id,
-            'flash_sale_item_id' => $flashSaleId,
-            'quantity' => $qty,
-            'price' => $price,
-        ]);
-
-        return redirect('/pembeli/checkout');
-    }
-
-    public function update(Request $request, $id)
-    {
-        $cartItem = CartItem::with(['flashSaleItem', 'product.inventoryBatches'])
-            ->whereHas('cart', fn ($q) => $q->where('users_id_users', Auth::id()))
-            ->findOrFail($id);
-
-        $validated = $request->validate(['quantity' => ['required', 'integer', 'min:0']]);
-        $quantity = (int) $validated['quantity'];
-
-        if ($quantity === 0) {
-            $cartItem->delete();
-            return redirect()->back()->with('success', 'Item dihapus dari keranjang.');
-        }
-
-        if ($cartItem->flashSaleItem && $quantity > $cartItem->flashSaleItem->stock) {
-            return redirect()->back()->with('error', 'Maksimal pembelian promo ini adalah ' . $cartItem->flashSaleItem->stock . ' kg.');
-        }
-
-        if (!$cartItem->flashSaleItem && $cartItem->product) {
-            $totalStock = $cartItem->product->inventoryBatches->sum('stock');
-            if ($quantity > $totalStock) {
-                return redirect()->back()->with('error', 'Kuantitas melebihi sisa stok gudang! Sisa stok: ' . $totalStock . ' kg.');
-            }
-        }
-
-        $cartItem->update([
-            'quantity' => $quantity
-        ]);
-
-        return redirect()->back()->with('success', 'Kuantitas keranjang berhasil diperbarui!');
-    }
-
-    public function destroy($id)
-    {
-        $cartItem = CartItem::whereHas('cart', fn ($q) => $q->where('users_id_users', Auth::id()))
-            ->findOrFail($id);
-        $cartItem->delete();
-
-        return redirect()->back()->with('success', 'Item berhasil dihapus dari keranjang!');
+        return [$hubCoords['pangandaran'], $destination];
     }
 }

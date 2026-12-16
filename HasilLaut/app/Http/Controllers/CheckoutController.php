@@ -3,12 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Models\User;
+use App\Notifications\AdminOrderNotification;
 use App\Services\CheckoutService;
 use App\Services\MidtransService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use RuntimeException;
 
 class CheckoutController extends Controller
@@ -35,6 +38,11 @@ class CheckoutController extends Controller
             $result = $this->checkoutService->createOrderFromCart($user, $method);
             $order = $result['order'];
             $cart = $result['cart'];
+
+            Notification::send(
+                User::where('role', 'admin')->get(),
+                new AdminOrderNotification($order, 'new_order')
+            );
 
             if ($method === 'cod') {
                 $this->checkoutService->clearCart($cart);
