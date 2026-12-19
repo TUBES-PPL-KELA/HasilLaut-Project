@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\DataTransferObjects\Coordinate;
 use App\Models\Cart;
+use App\Models\FlashSaleItem;
 use App\Models\Product;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -75,7 +76,7 @@ class CartService
         }
 
         $item = $this->findUserCartItem($userId, $itemId);
-        $this->validateStock($item->product, $quantity);
+        $this->validateStock($item->product, $quantity, $item->flashSaleItem);
 
         $item->update(['quantity' => $quantity]);
     }
@@ -100,14 +101,16 @@ class CartService
         });
     }
 
-    private function validateStock(Product $product, int $requestedQuantity): void
+    private function validateStock(Product $product, int $requestedQuantity, ?FlashSaleItem $flashSale = null): void
     {
-        $availableStock = (int) ($product->stock ?? 0);
+        $availableStock = $flashSale ? $flashSale->stock : $product->total_stock;
 
         if ($requestedQuantity > $availableStock) {
-            throw ValidationException::withMessages([
-                'quantity' => "Stok produk {$product->name} tidak mencukupi (tersedia: {$availableStock}).",
-            ]);
+            $message = $flashSale
+                ? "Maksimal pembelian promo ini adalah {$availableStock} kg."
+                : "Kuantitas melebihi sisa stok gudang! Sisa stok: {$availableStock} kg.";
+
+            throw ValidationException::withMessages(['quantity' => $message]);
         }
     }
 
@@ -137,6 +140,7 @@ class CartService
 
         return (int) $cart->cartItems()
             ->where('product_id_product', $productId)
+            ->whereNull('flash_sale_item_id')
             ->value('quantity');
     }
 
@@ -147,7 +151,7 @@ class CartService
         ]);
 
         $cart->cartItems()->updateOrCreate(
-            ['product_id_product' => $productId],
+            ['product_id_product' => $productId, 'flash_sale_item_id' => null],
             ['quantity' => $quantity]
         );
     }
@@ -156,7 +160,7 @@ class CartService
     {
         $cart = Cart::where('users_id_users', $userId)->firstOrFail();
 
-        return $cart->cartItems()->with('product')->findOrFail($itemId);
+        return $cart->cartItems()->with(['product', 'flashSaleItem'])->findOrFail($itemId);
     }
 
     private function removeCartItem(int $userId, int $itemId): void

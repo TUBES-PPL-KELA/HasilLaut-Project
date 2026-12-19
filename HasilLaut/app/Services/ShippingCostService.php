@@ -11,11 +11,20 @@ class ShippingCostService
         Coordinate $destination,
         float $totalWeightKg = 0
     ): array {
-        $distanceKm = $this->calculateDistanceKm($origin, $destination);
-        $baseCost = 15000;
-        $extraWeightCost = $totalWeightKg > 1 ? (int) ceil($totalWeightKg - 1) * 5000 : 0;
-        $distanceCost = $distanceKm > 5 ? (int) ceil($distanceKm - 5) * 2000 : 0;
-        $totalCost = $baseCost + $extraWeightCost + $distanceCost;
+        $distanceKm = $this->hitungJarakHaversine($origin, $destination);
+
+        if ($distanceKm <= 15) {
+            $tarifDasar = 10000;
+            $biayaBerat = 0;
+        } elseif ($distanceKm <= 50) {
+            $tarifDasar = 15000 + (ceil($distanceKm - 15) * 1000);
+            $biayaBerat = 0;
+        } else {
+            $tarifDasar = 25000 + (ceil($distanceKm - 50) * 1500);
+            $biayaBerat = max(0, ceil($totalWeightKg - 2)) * 2000;
+        }
+
+        $totalCost = (int) ($tarifDasar + $biayaBerat);
 
         return [
             'distance_km' => round($distanceKm, 2),
@@ -24,23 +33,23 @@ class ShippingCostService
         ];
     }
 
-    private function calculateDistanceKm(Coordinate $origin, Coordinate $destination): float
+    public function hitungJarakHaversine(Coordinate $origin, Coordinate $destination): float
     {
         $earthRadius = 6371.0;
 
-        $latFrom = deg2rad((float) ($origin->latitude ?? $origin->lat ?? 0));
-        $lonFrom = deg2rad((float) ($origin->longitude ?? $origin->lng ?? $origin->lon ?? 0));
-        $latTo = deg2rad((float) ($destination->latitude ?? $destination->lat ?? 0));
-        $lonTo = deg2rad((float) ($destination->longitude ?? $destination->lng ?? $destination->lon ?? 0));
+        $latFrom = deg2rad($origin->latitude);
+        $lonFrom = deg2rad($origin->longitude);
+        $latTo = deg2rad($destination->latitude);
+        $lonTo = deg2rad($destination->longitude);
 
         $latDelta = $latTo - $latFrom;
         $lonDelta = $lonTo - $lonFrom;
 
-        $angle = 2 * asin(sqrt(
-            pow(sin($latDelta / 2), 2) +
-            cos($latFrom) * cos($latTo) * pow(sin($lonDelta / 2), 2)
-        ));
+        $a = sin($latDelta / 2) * sin($latDelta / 2)
+            + cos($latFrom) * cos($latTo) * sin($lonDelta / 2) * sin($lonDelta / 2);
 
-        return $angle * $earthRadius;
+        $c = 2 * atan2(sqrt($a), sqrt(max(0.0, 1.0 - $a)));
+
+        return round($earthRadius * $c, 2);
     }
 }
