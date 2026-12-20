@@ -42,6 +42,7 @@
         }
     </style>
     @stack('styles')
+    @include('partials.pwa-head')
 </head>
 <body class="min-h-screen bg-[#f8fafc] font-sans text-slate-800 antialiased">
 
