@@ -22,6 +22,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // if (request()->header('x-forwarded-proto') === 'https') {
+        //     \Illuminate\Support\Facades\URL::forceScheme('https');
+        // }
+
         View::composer('*', function ($view) {
             $count = 0;
             $userId = auth()->id() ?? 1;
@@ -35,5 +39,8 @@ class AppServiceProvider extends ServiceProvider
 
             $view->with('cartBadgeCount', $count);
         });
+        
     }
+
+    
 }
