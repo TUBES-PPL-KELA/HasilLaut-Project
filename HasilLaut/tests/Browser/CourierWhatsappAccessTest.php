@@ -169,54 +169,44 @@ class CourierWhatsappAccessTest extends DuskTestCase
         array $courierBundle,
         ?string $buyerPhone = '0812-3456-7890',
         string $shipmentStatus = 'assigned'
-    ): int {
+    ): array {
         $kurirDetailId = $courierBundle['kurir_detail_id'];
         $now = now();
         $userColumns = Schema::getColumnListing('users');
 
-        $buyer = null;
+        $unique = uniqid();
+        $bData = [];
+        if (in_array('name', $userColumns, true)) {
+            $bData['name'] = 'Pembeli WA ' . $unique;
+        }
+        if (in_array('username', $userColumns, true)) {
+            $bData['username'] = 'pembeli_wa_' . $unique;
+        }
+        if (in_array('email', $userColumns, true)) {
+            $bData['email'] = 'pembeli_wa_' . $unique . '@hasillaut.test';
+        }
+        if (in_array('password', $userColumns, true)) {
+            $bData['password'] = bcrypt('password123');
+        }
         if (in_array('role', $userColumns, true)) {
-            $buyer = User::where(function ($q) {
-                $q->whereRaw('LOWER(role) LIKE ?', ['%pembeli%'])
-                    ->orWhereRaw('LOWER(role) LIKE ?', ['%buyer%']);
-            })->first();
+            $bData['role'] = 'pembeli';
+        }
+        if (in_array('created_at', $userColumns, true)) {
+            $bData['created_at'] = $now;
+        }
+        if (in_array('updated_at', $userColumns, true)) {
+            $bData['updated_at'] = $now;
         }
 
-        if (!$buyer) {
-            $unique = uniqid();
-            $bData = [];
-            if (in_array('name', $userColumns, true)) {
-                $bData['name'] = 'Pembeli WA ' . $unique;
-            }
-            if (in_array('username', $userColumns, true)) {
-                $bData['username'] = 'pembeli_wa_' . $unique;
-            }
-            if (in_array('email', $userColumns, true)) {
-                $bData['email'] = 'pembeli_wa_' . $unique . '@hasillaut.test';
-            }
-            if (in_array('password', $userColumns, true)) {
-                $bData['password'] = bcrypt('password123');
-            }
-            if (in_array('role', $userColumns, true)) {
-                $bData['role'] = 'pembeli';
-            }
-            if (in_array('created_at', $userColumns, true)) {
-                $bData['created_at'] = $now;
-            }
-            if (in_array('updated_at', $userColumns, true)) {
-                $bData['updated_at'] = $now;
-            }
-            $bId = DB::table('users')->insertGetId($bData);
-            $buyer = User::where((new User())->getKeyName(), $bId)->firstOrFail();
-        }
+        $bId = DB::table('users')->insertGetId($bData);
+        $buyer = User::where((new User())->getKeyName(), $bId)->firstOrFail();
 
         $buyerId = (int) ($buyer->id_users ?? $buyer->id);
         $pdTable = $this->resolveTable(['pembeli_detail', 'pembeli_details']);
 
         if ($pdTable) {
             $pdCols = Schema::getColumnListing($pdTable);
-            $existingPd = DB::table($pdTable)->where('users_id_users', $buyerId)->first();
-            $pdData = [];
+            $pdData = ['users_id_users' => $buyerId];
 
             if (in_array('phone_number', $pdCols, true)) {
                 $pdData['phone_number'] = $buyerPhone;
@@ -224,31 +214,29 @@ class CourierWhatsappAccessTest extends DuskTestCase
             if (in_array('address', $pdCols, true)) {
                 $pdData['address'] = 'Jl. Pantai Pangandaran No. 12';
             }
+            if (in_array('created_at', $pdCols, true)) {
+                $pdData['created_at'] = $now;
+            }
             if (in_array('updated_at', $pdCols, true)) {
                 $pdData['updated_at'] = $now;
             }
 
-            if ($existingPd) {
-                DB::table($pdTable)->where('users_id_users', $buyerId)->update($pdData);
-            } else {
-                $pdData['users_id_users'] = $buyerId;
-                if (in_array('created_at', $pdCols, true)) {
-                    $pdData['created_at'] = $now;
-                }
-                DB::table($pdTable)->insert($pdData);
-            }
+            DB::table($pdTable)->insert($pdData);
         }
 
+        $orderNumber = 'ORD-WA-' . strtoupper($unique);
         $orderCols = Schema::getColumnListing('orders');
         $orderData = [];
         if (in_array('users_id_users', $orderCols, true)) {
             $orderData['users_id_users'] = $buyerId;
         }
         if (in_array('order_number', $orderCols, true)) {
-            $orderData['order_number'] = 'ORD-WA-' . strtoupper(uniqid());
+            $orderData['order_number'] = $orderNumber;
         }
         if (in_array('status_pesanan', $orderCols, true)) {
-            $orderData['status_pesanan'] = $shipmentStatus === 'delivered' ? 'Selesai' : 'Menunggu Kurir';
+            $orderData['status_pesanan'] = $shipmentStatus === 'delivered'
+                ? 'Selesai'
+                : ($shipmentStatus === 'picked_up' ? 'Sedang Dikirim' : 'Menunggu Kurir');
         }
         if (in_array('subtotal_amount', $orderCols, true)) {
             $orderData['subtotal_amount'] = 50000;
@@ -298,6 +286,9 @@ class CourierWhatsappAccessTest extends DuskTestCase
             if (in_array('assigned_at', $sCols, true)) {
                 $sData['assigned_at'] = $now;
             }
+            if ($shipmentStatus === 'picked_up' && in_array('picked_up_at', $sCols, true)) {
+                $sData['picked_up_at'] = $now;
+            }
             if ($shipmentStatus === 'delivered' && in_array('delivered_at', $sCols, true)) {
                 $sData['delivered_at'] = $now;
             }
@@ -311,13 +302,16 @@ class CourierWhatsappAccessTest extends DuskTestCase
             DB::table($shipmentTable)->insert($sData);
         }
 
-        return $orderId;
+        return [
+            'order_id' => $orderId,
+            'order_number' => $orderNumber,
+        ];
     }
 
     private function visitDetailOrFail(Browser $browser, User $courier, int $orderId): Browser
     {
         $browser->loginAs($courier)
-            ->visit('/kurir/tugas/' . $orderId);
+            ->visit('/kurir/tugas-pengiriman/' . $orderId);
 
         try {
             $browser->waitForText('Informasi Kontak & Catatan', 5);
@@ -330,41 +324,69 @@ class CourierWhatsappAccessTest extends DuskTestCase
         return $browser;
     }
 
+    // TC-PBI21-01
     public function test_wa_button_active_with_normalized_628_phone_when_assigned(): void
     {
         $courierBundle = $this->createCourierUser();
-        $orderId = $this->createDeliveryAssignment($courierBundle, '0812-3456-7890', 'assigned');
+        $assignment = $this->createDeliveryAssignment($courierBundle, '0812-3456-7890', 'picked_up');
+        $orderId = $assignment['order_id'];
+        $orderNumber = $assignment['order_number'];
 
-        $this->browse(function (Browser $browser) use ($courierBundle, $orderId) {
+        $this->browse(function (Browser $browser) use ($courierBundle, $orderId, $orderNumber) {
             $this->visitDetailOrFail($browser, $courierBundle['user'], $orderId)
                 ->assertPresent('#btn-contact-wa')
                 ->assertAttributeContains('#btn-contact-wa', 'href', 'https://wa.me/6281234567890')
-                ->assertAttributeContains('#btn-contact-wa', 'href', 'text=');
+                ->assertAttributeContains('#btn-contact-wa', 'href', 'text=')
+                ->assertAttributeContains('#btn-contact-wa', 'href', rawurlencode($orderNumber));
         });
     }
 
+    // TC-PBI21-02 (Case kosong & format tidak valid)
     public function test_wa_button_disabled_when_phone_empty_or_invalid(): void
     {
         $courierBundle = $this->createCourierUser();
-        $orderId = $this->createDeliveryAssignment($courierBundle, '', 'assigned');
+        $emptyPhoneAssignment = $this->createDeliveryAssignment($courierBundle, '', 'assigned');
+        $invalidPhoneAssignment = $this->createDeliveryAssignment($courierBundle, '12345', 'picked_up');
+        $emptyPhoneOrderId = $emptyPhoneAssignment['order_id'];
+        $invalidPhoneOrderId = $invalidPhoneAssignment['order_id'];
 
-        $this->browse(function (Browser $browser) use ($courierBundle, $orderId) {
-            $this->visitDetailOrFail($browser, $courierBundle['user'], $orderId)
+        $this->browse(function (Browser $browser) use ($courierBundle, $emptyPhoneOrderId, $invalidPhoneOrderId) {
+            $this->visitDetailOrFail($browser, $courierBundle['user'], $emptyPhoneOrderId)
                 ->assertPresent('#btn-contact-wa-disabled')
                 ->assertDontSee('081234567890')
+                ->assertSee('Nomor WhatsApp pembeli belum diisi atau formatnya tidak valid.');
+
+            $this->visitDetailOrFail($browser, $courierBundle['user'], $invalidPhoneOrderId)
+                ->assertPresent('#btn-contact-wa-disabled')
                 ->assertSee('Nomor WhatsApp pembeli belum diisi atau formatnya tidak valid.');
         });
     }
 
+    // TC-PBI21-03
     public function test_wa_button_hidden_when_delivered(): void
     {
         $courierBundle = $this->createCourierUser();
-        $orderId = $this->createDeliveryAssignment($courierBundle, '081234567890', 'delivered');
+        $assignment = $this->createDeliveryAssignment($courierBundle, '081234567890', 'delivered');
+        $orderId = $assignment['order_id'];
 
         $this->browse(function (Browser $browser) use ($courierBundle, $orderId) {
             $this->visitDetailOrFail($browser, $courierBundle['user'], $orderId)
                 ->assertMissing('#btn-contact-wa')
                 ->assertMissing('#btn-contact-wa-disabled');
+        });
+    }
+
+    // TC-PBI21-04 (Fallback panggilan seluler tel:)
+    public function test_tel_fallback_option_available_for_active_delivery(): void
+    {
+        $courierBundle = $this->createCourierUser();
+        $assignment = $this->createDeliveryAssignment($courierBundle, '12345', 'picked_up');
+        $orderId = $assignment['order_id'];
+
+        $this->browse(function (Browser $browser) use ($courierBundle, $orderId) {
+            $this->visitDetailOrFail($browser, $courierBundle['user'], $orderId)
+                ->assertPresent('#btn-call-phone')
+                ->assertSourceHas('tel:12345');
         });
     }
 }
