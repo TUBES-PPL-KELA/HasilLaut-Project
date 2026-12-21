@@ -35,6 +35,7 @@ use App\Http\Controllers\KurirDeliveryController;
 // Halaman Beranda (Landing Page)
 Route::get('/', WelcomeController::class)->name('welcome');
 
+Route::view('/offline', 'offline')->name('offline');
 // Webhook Notifikasi Pembayaran Midtrans
 // Dikecualikan dari verifikasi CSRF di bootstrap/app.php
 Route::post('/midtrans/webhook', [CheckoutController::class, 'webhook'])->name('midtrans.webhook');
@@ -226,3 +227,4 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::put('/admin/users/{id}', [AdminUserController::class, 'update'])->whereNumber('id')->name('admin.users.update');
     Route::delete('/admin/users/{id}', [AdminUserController::class, 'destroy'])->whereNumber('id')->name('admin.users.destroy');
 });
+

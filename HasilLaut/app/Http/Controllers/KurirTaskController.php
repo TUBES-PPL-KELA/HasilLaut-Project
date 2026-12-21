@@ -3,17 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\KurirDetail;
-use App\Models\Order;
 use App\Models\Shipment;
-use App\Models\User;
-use Carbon\CarbonInterface;
+use App\Services\KurirHistoryService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
-use Illuminate\Support\Collection;
 
 class KurirTaskController extends Controller
 {
@@ -25,6 +21,10 @@ class KurirTaskController extends Controller
         'order.payment',
         'order.orderItems.product',
     ];
+
+    public function __construct(
+        private readonly KurirHistoryService $historyService,
+    ) {}
 
     /**
      * Daftar tugas pengiriman khusus kurir yang sedang login.
@@ -104,14 +104,7 @@ class KurirTaskController extends Controller
             return $this->emptyHistoryResponse($request, $filters);
         }
 
-        $shipmentRows = $this->getShipmentRows($kurirDetail);
-        $reassignedRows = $this->getReassignedRows($user);
-        $summary = [
-            'completed' => $shipmentRows->whereIn('status', ['delivered', 'completed'])->count(),
-            'reassigned' => $reassignedRows->count(),
-        ];
-        $rows = $shipmentRows->concat($reassignedRows)->sortByDesc('sort_timestamp');
-        $histories = $this->filterHistories($rows, $filters);
+        ['histories' => $histories, 'summary' => $summary] = $this->historyService->getHistory($user, $kurirDetail, $filters);
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -139,18 +132,11 @@ class KurirTaskController extends Controller
             abort(403, self::MISSING_COURIER_MESSAGE);
         }
 
-        $shipment = Shipment::with(self::SHIPMENT_RELATIONS)
-            ->where('id_shipment', $shipmentId)
-            ->firstOrFail();
+        $detail = $this->historyService->findDetail($user, $kurirDetail, $shipmentId);
 
-        $isAssignedToCourier = (int) $shipment->kurir_detail_id === (int) $kurirDetail->id_kurir_detail;
-        $isReassignedFromCourier = $this->wasReassignedFromCourier($user, $shipment);
+        abort_if($detail === null, 404);
 
-        if (! $isAssignedToCourier && ! $isReassignedFromCourier) {
-            abort(404);
-        }
-
-        return view('kurir.riwayat-detail', compact('kurirDetail', 'shipment', 'isReassignedFromCourier'));
+        return view('kurir.riwayat-detail', ['kurirDetail' => $kurirDetail] + $detail);
     }
 
     private function missingCourierResponse(): JsonResponse
@@ -182,7 +168,7 @@ class KurirTaskController extends Controller
             'assigned_at' => $shipment->assigned_at?->toDateTimeString(),
             'picked_up_at' => $shipment->picked_up_at?->toDateTimeString(),
             'delivered_at' => $shipment->delivered_at?->toDateTimeString(),
-            ...$this->orderDetails($order),
+            ...$this->historyService->orderDetails($order),
             'detail_url' => $orderId ? url("/kurir/tugas-pengiriman/{$orderId}") : null,
         ];
     }
@@ -228,129 +214,5 @@ class KurirTaskController extends Controller
             'filters' => $filters,
             'errorMessage' => self::MISSING_COURIER_MESSAGE,
         ]);
-    }
-
-    private function getShipmentRows(KurirDetail $kurirDetail): Collection
-    {
-        return $this->courierShipments($kurirDetail)->get()->map($this->mapHistoryRow(...));
-    }
-
-    private function mapHistoryRow(Shipment $shipment): array
-    {
-        $order = $shipment->order;
-        $orderId = $order?->id_orders;
-        $eventTimestamp = $shipment->delivered_at ?? $shipment->picked_up_at
-            ?? $shipment->assigned_at ?? $shipment->created_at;
-
-        return [
-            'shipment_id' => $shipment->id_shipment,
-            'order_id' => $orderId,
-            'order_number' => $order?->order_number ?: '#ORD-'.$orderId,
-            'status' => $shipment->status,
-            ...$this->historyRowDetails($shipment, $order, $shipment->delivered_at, $eventTimestamp),
-            'detail_url' => url("/kurir/riwayat-tugas/{$shipment->id_shipment}"),
-        ];
-    }
-
-    private function getReassignedRows(User $user): Collection
-    {
-        $notifications = $this->reassignmentNotifications($user)->get();
-        $orderIds = $notifications->pluck('data.order_id')->filter()->unique()->values();
-        $orders = $orderIds->isEmpty()
-            ? collect()
-            : Order::with(['pembeliDetail', 'user', 'payment', 'shipment'])
-                ->whereIn('id_orders', $orderIds)
-                ->get()
-                ->keyBy('id_orders');
-
-        return $notifications->map(fn (DatabaseNotification $notification) => $this->mapReassignedRow(
-            $notification,
-            $orders
-        ));
-    }
-
-    private function mapReassignedRow(DatabaseNotification $notification, Collection $orders): array
-    {
-        $data = $notification->data;
-        $orderId = $data['order_id'] ?? null;
-        $order = $orderId ? $orders->get((int) $orderId) : null;
-        $shipment = $order?->shipment;
-        $shipmentId = $shipment?->id_shipment ?? ($data['shipment_id'] ?? null);
-        $notifiedAt = $notification->created_at;
-
-        return [
-            'shipment_id' => $shipmentId,
-            'order_id' => $orderId,
-            'order_number' => $data['order_number'] ?? $order?->order_number ?? ($orderId ? '#ORD-'.$orderId : '-'),
-            'status' => 'reassigned',
-            ...$this->historyRowDetails($shipment, $order, $notifiedAt, $notifiedAt),
-            'detail_url' => $shipmentId ? url("/kurir/riwayat-tugas/{$shipmentId}") : null,
-        ];
-    }
-
-    private function historyRowDetails(
-        ?Shipment $shipment,
-        ?Order $order,
-        ?CarbonInterface $deliveredAt,
-        ?CarbonInterface $eventTimestamp
-    ): array {
-        return [
-            'assigned_at' => $shipment?->assigned_at?->format('d M Y H:i'),
-            'picked_up_at' => $shipment?->picked_up_at?->format('d M Y H:i'),
-            'delivered_at' => $deliveredAt?->format('d M Y H:i'),
-            'event_date' => $eventTimestamp?->format('Y-m-d'),
-            'sort_timestamp' => $eventTimestamp?->getTimestamp() ?? 0,
-            'image' => $shipment?->image,
-            ...$this->orderDetails($order),
-            'payment_status' => $order?->payment?->status ?? '-',
-        ];
-    }
-
-    private function orderDetails(?Order $order): array
-    {
-        return [
-            'buyer_name' => $order?->pembeliDetail?->name ?? $order?->user?->name ?? 'Pembeli',
-            'buyer_address' => $order?->pembeliDetail?->address ?? '-',
-            'total_amount' => (float) ($order?->total_amount ?? 0),
-            'payment_method' => $order?->payment?->payment_method ?? 'COD',
-        ];
-    }
-
-    private function filterHistories(Collection $rows, array $filters): Collection
-    {
-        ['status' => $status, 'search' => $search, 'from_date' => $fromDate, 'to_date' => $toDate] = $filters;
-        $needle = mb_strtolower($search);
-
-        return $rows->filter(function (array $row) use ($status, $fromDate, $toDate, $needle) {
-            if ($status && $status !== 'all' && $row['status'] !== $status) {
-                return false;
-            }
-
-            $eventDate = $row['event_date'];
-
-            if ($eventDate && (($fromDate && $eventDate < $fromDate) || ($toDate && $eventDate > $toDate))) {
-                return false;
-            }
-
-            return $needle === ''
-                || str_contains(mb_strtolower((string) $row['order_number']), $needle)
-                || str_contains(mb_strtolower((string) $row['buyer_name']), $needle);
-        })->values();
-    }
-
-    private function reassignmentNotifications(User $user): MorphMany
-    {
-        return $user->notifications()->where(function ($query) {
-            $query->where('data->title', 'like', '%Penugasan Dialihkan%')
-                ->orWhere('data->message', 'like', '%dialihkan%');
-        });
-    }
-
-    private function wasReassignedFromCourier(User $user, Shipment $shipment): bool
-    {
-        return $shipment->orders_id_orders
-            && $this->reassignmentNotifications($user)
-                ->where('data->order_id', $shipment->orders_id_orders)
-                ->exists();
     }
 }

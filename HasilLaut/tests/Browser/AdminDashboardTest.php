@@ -11,20 +11,21 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\User;
 use Carbon\Carbon;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
 use Laravel\Dusk\Browser;
 use Tests\DuskTestCase;
 
 class AdminDashboardTest extends DuskTestCase
 {
-    use DatabaseTruncation;
+    
 
     /**
-     * Atur durasi jeda slow-motion dalam milidetik (1200 = 1,2 detik).
+     * Durasi jeda slow-motion dalam milidetik (2500 = 2,5 detik)
+     * agar perubahan halaman dan data terlihat jelas saat demo ke dosen.
      * Ubah ke 0 jika ingin menjalankan test dengan kecepatan normal.
      */
-    private int $demoDelay = 1200;
+    private int $demoDelay = 2500;
 
     /**
      * Helper jeda slow-motion untuk demo / rekaman layar
@@ -38,12 +39,41 @@ class AdminDashboardTest extends DuskTestCase
     }
 
     /**
+ * Mengosongkan tabel uji SEBELUM test dimulai,
+ * sehingga setelah test selesai datanya tetap ada untuk dilihat di database.
+ */
+private function resetDatabase(): void
+{
+    Schema::disableForeignKeyConstraints();
+
+    $tables = [
+        'payments',
+        'order_items',
+        'orders',
+        'flash_sale_item',
+        'discount',
+        'inventory_batches',
+        'product',
+        'categories',
+        'users',
+    ];
+
+    foreach ($tables as $table) {
+        if (Schema::hasTable($table)) {
+            DB::table($table)->truncate();
+        }
+    }
+
+    Schema::enableForeignKeyConstraints();
+}
+
+    /**
      * Helper smooth scroll agar perpindahan area widget terlihat halus
      */
-    private function smoothScrollTo(Browser $browser, int $y): void
+    private function smoothScrollTo(Browser $browser, int $y, ?int $ms = null): void
     {
         $browser->script("window.scrollTo({ top: {$y}, behavior: 'smooth' });");
-        $this->slowMo($browser);
+        $this->slowMo($browser, $ms ?? $this->demoDelay);
     }
 
     /**
@@ -144,6 +174,7 @@ class AdminDashboardTest extends DuskTestCase
      */
     private function seedRichDashboardData(): User
     {
+        $this->resetDatabase();
         $admin = $this->createAdmin();
 
         $siti = $this->createPembeli('siti_dusk', 'Siti Rahmawati');
@@ -246,7 +277,7 @@ class AdminDashboardTest extends DuskTestCase
             'product_id_product' => $cumiSegar->id_product,
         ]);
 
-        // 4. Flash Sale Aktif (2 produk)
+        // 4. Flash Sale Aktif (2 produk default)
         $disc25 = Discount::create(['percent' => 25]);
         $disc20 = Discount::create(['percent' => 20]);
 
@@ -278,7 +309,7 @@ class AdminDashboardTest extends DuskTestCase
             $lastMonth
         );
 
-        // 6. Transaksi Lunas Bulan Berjalan & 7 Hari Terakhir (Total: Rp 8.100.000)
+        // 6. Transaksi Lunas Bulan Berjalan & 7 Hari Terakhir (Total: Rp 8.100.000 | 5 Selesai | 89 kg)
         // Rank 1: Udang Vaname (28 kg = Rp 2.820.000)
         $this->createOrderWithPayment($siti, $udangVaname, 'HSL-2026-001', 28.00, 20000, 'Selesai', 'paid', 'Virtual Account', now()->subDays(3));
         // Rank 2: Ikan Kakap Merah (22 kg = Rp 1.885.000)
@@ -310,16 +341,16 @@ class AdminDashboardTest extends DuskTestCase
         $browser->visit('/login')
             ->waitFor('#loginForm');
 
-        $this->slowMo($browser, 500);
+        $this->slowMo($browser, 1000);
         $browser->type('#username', $username);
-        $this->slowMo($browser, 400);
+        $this->slowMo($browser, 800);
         $browser->type('#password', $password);
-        $this->slowMo($browser, 500);
+        $this->slowMo($browser, 1000);
         $browser->click('#loginSubmitBtn');
     }
 
     /**
-     * TC-DASH-001: [Normal] Memuat ringkasan KPI
+     * TC-DASH-001: [Normal] Memuat ringkasan performa penjualan
      */
     public function test_tc_dash_001_memuat_ringkasan_kpi(): void
     {
@@ -330,11 +361,14 @@ class AdminDashboardTest extends DuskTestCase
 
             $browser->waitForLocation('/admin/dashboard')
                 ->assertPathIs('/admin/dashboard')
-                ->assertSee('2.070.000') // Pendapatan Hari Ini
-                ->assertSee('8.100.000') // Pendapatan Bulan Ini
-                ->assertSee('8.295.000'); // Akumulasi Tahunan
+                ->assertSee('2.070.000')      // Pendapatan Hari Ini
+                ->assertSee('8.100.000')      // Pendapatan Bulan Ini
+                ->assertSee('8.295.000')      // Akumulasi Tahunan
+                ->assertSee('dari bulan lalu') // Persentase kenaikan/penurunan bulanan
+                ->assertSee('5 Pesanan')      // Total Pesanan Selesai bulan ini
+                ->assertSee('89 kg');         // Total Ikan Terjual bulan ini
 
-            $this->slowMo($browser, 1500);
+            $this->slowMo($browser, 4000);
         });
     }
 
@@ -349,44 +383,74 @@ class AdminDashboardTest extends DuskTestCase
             $this->loginViaBrowser($browser, $admin->username);
 
             $browser->waitForLocation('/admin/dashboard');
-            $this->smoothScrollTo($browser, 350);
+            $this->smoothScrollTo($browser, 350, 3000);
 
             $browser->assertSee('7 Hari Terakhir')
                 ->assertSee('Bulanan')
                 ->assertSee('Ikan Segar')
-                ->assertSee('Udang & Lobster');
+                ->assertSee('Udang & Lobster')
+                ->assertSee('%');
 
+            $this->slowMo($browser, 2500);
             $browser->press('Bulanan');
-            $this->slowMo($browser, 1500);
+            $this->slowMo($browser, 3500);
 
             $browser->assertSee('Jan')
                 ->assertSee('Des')
                 ->assertPathIs('/admin/dashboard');
+
+            $this->slowMo($browser, 2500);
         });
     }
 
     /**
-     * TC-DASH-003: [Normal] Widget Flash Sale Aktif & navigasi Kelola ->
+     * TC-DASH-003: [Normal] Widget Flash Sale Aktif (maksimal 3 data) & navigasi Kelola ->
      */
     public function test_tc_dash_003_widget_flash_sale_aktif(): void
     {
         $admin = $this->seedRichDashboardData();
 
+        // Tambah 2 item flash sale lagi agar total menjadi 4 (membuktikan batas maksimal 3 terbaru)
+        $tuna = Product::where('name', 'Ikan Tuna Sirip Kuning')->first();
+        $tongkol = Product::where('name', 'Ikan Tongkol Segar')->first();
+        $disc15 = Discount::create(['percent' => 15]);
+        $disc10 = Discount::create(['percent' => 10]);
+
+        $batchTuna = InventoryBatch::where('product_id_product', $tuna->id_product)->first();
+        $batchTongkol = InventoryBatch::where('product_id_product', $tongkol->id_product)->first();
+
+        FlashSaleItem::create([
+            'flash_sale_price' => 63750,
+            'stock' => 8,
+            'inventory_batches_id_inventory_batches' => $batchTuna->id_inventory_batches,
+            'discount_id_discount' => $disc15->id_discount,
+        ]);
+
+        FlashSaleItem::create([
+            'flash_sale_price' => 40500,
+            'stock' => 10,
+            'inventory_batches_id_inventory_batches' => $batchTongkol->id_inventory_batches,
+            'discount_id_discount' => $disc10->id_discount,
+        ]);
+
         $this->browse(function (Browser $browser) use ($admin) {
             $this->loginViaBrowser($browser, $admin->username);
 
             $browser->waitForLocation('/admin/dashboard');
-            $this->smoothScrollTo($browser, 750);
+            $this->smoothScrollTo($browser, 750, 3500);
 
             $browser->assertSee('Flash Sale Aktif')
-                ->assertSee('Udang Vaname Laut Segar')
-                ->assertSee('75.000')
-                ->assertSee('25%')
-                ->clickLink('Kelola →')
+                ->assertSee('Ikan Tongkol Segar')
+                ->assertSee('Ikan Tuna Sirip Kuning')
+                ->assertSee('Ikan Kakap Merah Segar')
+                ->assertPresent('img');
+
+            $this->slowMo($browser, 3000);
+            $browser->clickLink('Kelola →')
                 ->waitForLocation('/admin/flash-sale')
                 ->assertPathIs('/admin/flash-sale');
 
-            $this->slowMo($browser);
+            $this->slowMo($browser, 3000);
         });
     }
 
@@ -401,14 +465,14 @@ class AdminDashboardTest extends DuskTestCase
             $this->loginViaBrowser($browser, $admin->username);
 
             $browser->waitForLocation('/admin/dashboard');
-            $this->smoothScrollTo($browser, 750);
+            $this->smoothScrollTo($browser, 750, 3500);
 
             $browser->assertSee('Udang Vaname Laut Segar')
                 ->assertSee('28')
                 ->assertSee('Ikan Tuna Sirip Kuning')
                 ->assertDontSee('Ikan Kerapu Macan'); // Peringkat 6 tersaring keluar
 
-            $this->slowMo($browser);
+            $this->slowMo($browser, 3500);
         });
     }
 
@@ -423,17 +487,20 @@ class AdminDashboardTest extends DuskTestCase
             $this->loginViaBrowser($browser, $admin->username);
 
             $browser->waitForLocation('/admin/dashboard');
-            $this->smoothScrollTo($browser, 1100);
+            $this->smoothScrollTo($browser, 1100, 3500);
 
             $browser->assertSee('Kepiting Bakau Super')
-                ->assertSee('6')
+                ->assertSee('Sisa 6 kg')
                 ->assertSee('Cumi Cumi Segar')
-                ->assertDontSee('Ikan Tongkol Segar') // Stok aman 60 kg tidak muncul
-                ->clickLink('Tambah Stok →')
+                ->assertSee('Sisa 11 kg')
+                ->assertDontSee('Ikan Tongkol Segar'); // Stok aman 60 kg tidak muncul
+
+            $this->slowMo($browser, 3000);
+            $browser->clickLink('Tambah Stok →')
                 ->waitForLocation('/admin/product')
                 ->assertPathIs('/admin/product');
 
-            $this->slowMo($browser);
+            $this->slowMo($browser, 3000);
         });
     }
 
@@ -448,17 +515,21 @@ class AdminDashboardTest extends DuskTestCase
             $this->loginViaBrowser($browser, $admin->username);
 
             $browser->waitForLocation('/admin/dashboard');
-            $this->smoothScrollTo($browser, 1500);
+            $this->smoothScrollTo($browser, 1500, 3500);
 
             $browser->assertSee('ORD-HSL-901')
                 ->assertSee('Siti Rahmawati')
+                ->assertSee('Ikan Kakap Merah Segar')
                 ->assertSee('185.000')
-                ->assertSee('Menunggu Pembayaran')
-                ->clickLink('Lihat Semua Pesanan →')
+                ->assertSee('QRIS')
+                ->assertSee('Menunggu Pembayaran');
+
+            $this->slowMo($browser, 3000);
+            $browser->clickLink('Lihat Semua Pesanan →')
                 ->waitForLocation('/admin/pesanan-masuk')
                 ->assertPathIs('/admin/pesanan-masuk');
 
-            $this->slowMo($browser);
+            $this->slowMo($browser, 3000);
         });
     }
 
@@ -473,14 +544,14 @@ class AdminDashboardTest extends DuskTestCase
             $this->loginViaBrowser($browser, $admin->username);
 
             $browser->waitForLocation('/admin/dashboard');
-            $this->slowMo($browser, 800);
+            $this->slowMo($browser, 2000);
 
             $browser->press('Ekspor Laporan');
-            $this->slowMo($browser, 1200);
+            $this->slowMo($browser, 3000);
 
             $browser->assertSee('Unduh Laporan')
                 ->press('Unduh Laporan');
-            $this->slowMo($browser, 2000);
+            $this->slowMo($browser, 3500);
 
             $browser->assertPathIs('/admin/dashboard');
         });
@@ -497,16 +568,16 @@ class AdminDashboardTest extends DuskTestCase
             $this->loginViaBrowser($browser, $admin->username);
 
             $browser->waitForLocation('/admin/dashboard');
-            $this->slowMo($browser, 800);
+            $this->slowMo($browser, 2000);
 
             $browser->press('Ekspor Laporan');
-            $this->slowMo($browser, 1000);
+            $this->slowMo($browser, 2500);
 
             $browser->clickAtXPath("//label[.//input[@name='format' and @value='excel']]");
-            $this->slowMo($browser, 1200);
+            $this->slowMo($browser, 2500);
 
             $browser->press('Unduh Laporan');
-            $this->slowMo($browser, 2000);
+            $this->slowMo($browser, 3500);
 
             $browser->assertPathIs('/admin/dashboard');
         });
@@ -517,20 +588,26 @@ class AdminDashboardTest extends DuskTestCase
      */
     public function test_tc_dash_009_penanganan_data_kosong_empty_state(): void
     {
+        $this->resetDatabase();
+
         $admin = $this->createAdmin();
 
         $this->browse(function (Browser $browser) use ($admin) {
             $this->loginViaBrowser($browser, $admin->username);
 
             $browser->waitForLocation('/admin/dashboard');
-            $this->slowMo($browser, 1000);
-            $this->smoothScrollTo($browser, 900);
+            $this->slowMo($browser, 3000);
 
             $browser->assertSee('Rp 0')
-                ->assertSee('Belum ada data penjualan produk lunas bulan ini.')
+                ->assertSee('0 Pesanan')
+                ->assertSee('0 kg');
+
+            $this->smoothScrollTo($browser, 900, 3500);
+
+            $browser->assertSee('Belum ada data penjualan produk lunas bulan ini.')
                 ->assertSee('Tidak ada pesanan baru yang sedang menunggu pembayaran saat ini.');
 
-            $this->slowMo($browser);
+            $this->slowMo($browser, 3500);
         });
     }
 
@@ -539,6 +616,8 @@ class AdminDashboardTest extends DuskTestCase
      */
     public function test_tc_dash_010_keamanan_dan_hak_akses(): void
     {
+        $this->resetDatabase();
+
         $pembeli = $this->createPembeli('pembeli_security', 'Pembeli Biasa');
 
         $this->browse(function (Browser $browser) use ($pembeli) {
@@ -548,16 +627,16 @@ class AdminDashboardTest extends DuskTestCase
             $browser->visit('/admin/dashboard')
                 ->waitForLocation('/login')
                 ->assertPathIs('/login');
-            $this->slowMo($browser, 1000);
+            $this->slowMo($browser, 2500);
 
             // 2. Login sebagai Pembeli
             $this->loginViaBrowser($browser, $pembeli->username);
             $browser->waitUntilMissing('#loginForm');
-            $this->slowMo($browser, 1000);
+            $this->slowMo($browser, 2500);
 
-            // 3. Pembeli mencoba akses paksa /admin/dashboard -> ditolak
+            // 3. Pembeli mencoba akses paksa /admin/dashboard -> ditolak (HTTP 403)
             $browser->visit('/admin/dashboard');
-            $this->slowMo($browser, 1200);
+            $this->slowMo($browser, 3500);
 
             $currentPath = parse_url($browser->driver->getCurrentURL(), PHP_URL_PATH);
             $isBlocked = ($currentPath !== '/admin/dashboard')

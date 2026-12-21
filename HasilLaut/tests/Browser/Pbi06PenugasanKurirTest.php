@@ -27,6 +27,23 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
 {
     private const PREFIX = 'DUSK-PBI06-';
 
+    /**
+     * Jeda antar tahap (ms) agar alur pengujian di browser mudah diamati saat demo/audit.
+     */
+    private const STEP_PAUSE_MS = 1800;
+
+    /**
+     * Jeda di akhir tampilan hasil (ms) sebelum browser ditutup.
+     */
+    private const RESULT_PAUSE_MS = 3000;
+
+    /**
+     * Set false agar data hasil testing tetap tersimpan di database (tidak dihapus otomatis).
+     */
+    private const CLEANUP_TEST_DATA = false;
+
+    private string $runId = '';
+
     /** @var array<int> */
     private array $createdUserIds = [];
 
@@ -48,13 +65,21 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->cleanupTestData();
+        $this->runId = date('His');
+
+        if (self::CLEANUP_TEST_DATA) {
+            $this->cleanupTestData();
+        }
     }
 
     protected function tearDown(): void
     {
         $this->restoreOriginalAvailableCouriers();
-        $this->cleanupTestData();
+
+        if (self::CLEANUP_TEST_DATA) {
+            $this->cleanupTestData();
+        }
+
         parent::tearDown();
     }
 
@@ -134,9 +159,11 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
 
     private function createDummyUser(string $role, string $suffix, string $plainPassword = 'password123'): User
     {
+        $uniqueSuffix = $suffix . '-' . $this->runId;
+
         $user = new User();
-        $user->name = self::PREFIX . strtoupper($role) . '-' . $suffix;
-        $user->username = self::PREFIX . $role . '-' . $suffix;
+        $user->name = self::PREFIX . strtoupper($role) . '-' . $uniqueSuffix;
+        $user->username = self::PREFIX . $role . '-' . $uniqueSuffix;
         $user->password = Hash::make($plainPassword);
         $user->role = $role;
         $user->save();
@@ -169,8 +196,10 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
         string $paymentStatus,
         string $orderStatus = 'Produk Disiapkan'
     ): Order {
+        $uniqueSuffix = $suffix . '-' . $this->runId;
+
         $order = new Order();
-        $order->order_number = self::PREFIX . 'ORD-' . $suffix;
+        $order->order_number = self::PREFIX . 'ORD-' . $uniqueSuffix;
         $order->is_pangandaran_area = 1;
         $order->subtotal_amount = 75000;
         $order->shipping_cost = 10000;
@@ -182,7 +211,7 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
         $this->createdOrderIds[] = $order->id_orders;
 
         $payment = new Payment();
-        $payment->payment_gateway_inv_id = self::PREFIX . 'INV-' . $suffix;
+        $payment->payment_gateway_inv_id = self::PREFIX . 'INV-' . $uniqueSuffix;
         $payment->payment_method = $paymentMethod;
         $payment->amount = 85000;
         $payment->status = $paymentStatus;
@@ -200,10 +229,13 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
 
         $browser->visit('/login')
             ->waitFor('input[name="username"]', 5)
+            ->pause(800)
             ->type('username', $admin->username)
             ->type('password', $plainPassword)
+            ->pause(1000)
             ->press('button[type="submit"]')
-            ->waitForLocation('/admin/dashboard', 10);
+            ->waitForLocation('/admin/dashboard', 10)
+            ->pause(1200);
     }
 
     /**
@@ -227,12 +259,15 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
             $browser->visit('/admin/penugasan-kurir?tab=all&selected=' . $order->id_orders)
                 ->waitFor('#kurir_detail_id', 5)
                 ->assertSee($order->order_number)
+                ->pause(self::STEP_PAUSE_MS)
                 ->select('#kurir_detail_id', (string) $courier->id_kurir_detail)
+                ->pause(self::STEP_PAUSE_MS)
                 ->press('Tugaskan Kurir')
                 ->waitForText('berhasil ditugaskan', 10);
 
             $browser->assertSee("Kurir {$courierUser->name} berhasil ditugaskan untuk pesanan {$order->order_number}.")
-                ->assertSee("Kurir: {$courierUser->name} (On Duty)");
+                ->assertSee("Kurir: {$courierUser->name} (On Duty)")
+                ->pause(self::RESULT_PAUSE_MS);
         });
 
         $courier->refresh();
@@ -280,9 +315,11 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
             $browser->visit('/admin/penugasan-kurir?tab=all&selected=' . $order->id_orders)
                 ->waitFor('#kurir_detail_id', 5)
                 ->assertSee($order->order_number)
+                ->pause(self::STEP_PAUSE_MS)
                 ->assertSee('Semua kurir internal sedang bertugas atau offline')
                 ->assertSee('-- Tidak ada kurir tersedia saat ini --')
-                ->assertDisabled('#kurir_detail_id');
+                ->assertDisabled('#kurir_detail_id')
+                ->pause(self::RESULT_PAUSE_MS);
         });
 
         $busyCourier->refresh();
@@ -316,9 +353,12 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
             $browser->visit('/admin/penugasan-kurir?tab=assigned&selected=' . $order->id_orders)
                 ->waitFor('#kurir_detail_id', 5)
                 ->assertSee($order->order_number)
+                ->pause(self::STEP_PAUSE_MS)
                 ->press('Batalkan Penugasan')
+                ->pause(1200)
                 ->acceptDialog()
-                ->waitForText('Penugasan kurir berhasil dibatalkan', 10);
+                ->waitForText('Penugasan kurir berhasil dibatalkan', 10)
+                ->pause(self::RESULT_PAUSE_MS);
         });
 
         $courier->refresh();
@@ -360,10 +400,13 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
             $browser->visit('/admin/penugasan-kurir?tab=assigned&selected=' . $order->id_orders)
                 ->waitFor('#kurir_detail_id', 5)
                 ->assertSee($order->order_number)
+                ->pause(self::STEP_PAUSE_MS)
                 ->select('#kurir_detail_id', (string) $courierB->id_kurir_detail)
+                ->pause(self::STEP_PAUSE_MS)
                 ->press('Ganti Kurir')
                 ->waitForText('berhasil ditugaskan', 10)
-                ->assertSee("Kurir {$courierBUser->name} berhasil ditugaskan untuk pesanan {$order->order_number}.");
+                ->assertSee("Kurir {$courierBUser->name} berhasil ditugaskan untuk pesanan {$order->order_number}.")
+                ->pause(self::RESULT_PAUSE_MS);
         });
 
         $courierA->refresh();
@@ -402,8 +445,10 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
 
             $browser->visit('/admin/penugasan-kurir?tab=assigned&selected=' . $order->id_orders)
                 ->assertSee($order->order_number)
+                ->pause(self::STEP_PAUSE_MS)
                 ->assertSee('Pembaruan status pengiriman dilakukan langsung oleh kurir (PBI-20).')
-                ->assertMissing('#kurir_detail_id');
+                ->assertMissing('#kurir_detail_id')
+                ->pause(self::RESULT_PAUSE_MS);
         });
     }
 }
