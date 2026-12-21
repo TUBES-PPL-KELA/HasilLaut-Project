@@ -30,12 +30,16 @@ class OrderMonitoringController extends Controller
         $key = strtolower(trim($raw));
 
         return match ($key) {
-            'menunggu pembayaran', 'pending', 'pending pembayaran' => 'pending',
-            'dibayar', 'paid'                                      => 'dibayar',
-            'produk_disiapkan', 'produk disiapkan', 'menunggu kurir' => 'produk_disiapkan',
-            'sedang dikirim', 'sedang_dikirim', 'picked_up'        => 'sedang_dikirim',
-            'selesai', 'delivered'                                 => 'selesai',
-            default                                                => $key,
+            'menunggu pembayaran', 'pending', 'pending pembayaran', 'unpaid' => 'pending',
+            'dibayar', 'paid', 'settlement'                                 => 'dibayar',
+            'produk_disiapkan', 'produk disiapkan', 'menunggu kurir'        => 'produk_disiapkan',
+            'sedang dikirim', 'sedang_dikirim', 'picked_up', 'in_transit'   => 'sedang_dikirim',
+            'selesai', 'delivered'                                          => 'selesai',
+            'refund_requested', 'refund requested'                          => 'refund_requested',
+            'refunded'                                                      => 'refunded',
+            'expired', 'kedaluwarsa'                                        => 'expired',
+            'cancelled', 'canceled', 'dibatalkan', 'batal', 'failed', 'gagal' => 'cancelled',
+            default                                                         => $key,
         };
     }
 
@@ -47,26 +51,51 @@ class OrderMonitoringController extends Controller
             'produk_disiapkan' => 'Produk Disiapkan',
             'sedang_dikirim'   => 'Sedang Dikirim',
             'selesai'          => 'Selesai',
+            'refund_requested' => 'Menunggu ACC Refund',
+            'refunded'         => 'Refunded',
+            'expired'          => 'Kedaluwarsa (Expired)',
+            'cancelled'        => 'Dibatalkan / Gagal',
             default            => ucfirst(str_replace('_', ' ', $normalizedKey)),
         };
     }
 
     private function resolveStatusKey(Order $order): string
     {
+        $paymentStatus = strtolower((string) ($order->payment->status ?? ''));
+        $orderStatus = strtolower((string) ($order->status_pesanan ?? ''));
+
+        if (in_array('refunded', [$paymentStatus, $orderStatus], true)) {
+            return 'refunded';
+        }
+
+        if (in_array('refund_requested', [$paymentStatus, $orderStatus], true)) {
+            return 'refund_requested';
+        }
+
+        if (in_array('expired', [$paymentStatus, $orderStatus], true)) {
+            return 'expired';
+        }
+
+        $closedStatuses = ['cancelled', 'canceled', 'dibatalkan', 'batal', 'failed', 'gagal'];
+        if (in_array($paymentStatus, $closedStatuses, true) || in_array($orderStatus, $closedStatuses, true)) {
+            return 'cancelled';
+        }
+
         if (Schema::hasColumn('orders', 'status_pesanan') && !empty($order->status_pesanan)) {
             return $this->normalizeStatusKey((string) $order->status_pesanan);
         }
 
         if ($order->shipment) {
             return match ($order->shipment->status) {
-                'delivered' => 'selesai',
-                'picked_up' => 'sedang_dikirim',
-                'assigned'  => 'produk_disiapkan',
-                default     => 'produk_disiapkan',
+                'delivered'  => 'selesai',
+                'picked_up',
+                'in_transit' => 'sedang_dikirim',
+                'assigned'   => 'produk_disiapkan',
+                default      => 'produk_disiapkan',
             };
         }
 
-        if ($order->payment && $order->payment->status === 'paid') {
+        if ($order->payment && in_array(strtolower((string) $order->payment->status), ['paid', 'settlement'], true)) {
             return 'dibayar';
         }
 
@@ -75,19 +104,20 @@ class OrderMonitoringController extends Controller
 
     private function buildTimeline(Order $order, string $statusKey): array
     {
-        $isPaid = ($order->payment && $order->payment->status === 'paid')
-            || in_array($statusKey, ['dibayar', 'produk_disiapkan', 'sedang_dikirim', 'selesai'], true);
+        $paymentStatus = strtolower((string) ($order->payment->status ?? ''));
+        $isPaid = in_array($paymentStatus, ['paid', 'settlement', 'refund_requested', 'refunded'], true)
+            || in_array($statusKey, ['dibayar', 'produk_disiapkan', 'sedang_dikirim', 'selesai', 'refund_requested', 'refunded'], true);
 
         $isPacked = in_array($statusKey, ['produk_disiapkan', 'sedang_dikirim', 'selesai'], true)
             || !is_null($order->shipment);
 
         $isPickedUp = in_array($statusKey, ['sedang_dikirim', 'selesai'], true)
-            || (!empty($order->shipment?->picked_up_at) && $order->shipment?->status === 'picked_up');
+            || (!empty($order->shipment?->picked_up_at) && in_array($order->shipment?->status, ['picked_up', 'in_transit', 'delivered'], true));
 
         $isDelivered = $statusKey === 'selesai'
             || $order->shipment?->status === 'delivered';
 
-        return [
+        $timeline = [
             [
                 'step' => 'Pesanan Dibuat',
                 'desc' => 'Order masuk ke sistem Hub Pangandaran',
@@ -119,6 +149,38 @@ class OrderMonitoringController extends Controller
                 'done' => $isDelivered,
             ],
         ];
+
+        if ($statusKey === 'refund_requested') {
+            $timeline[] = [
+                'step' => 'Pengajuan Refund',
+                'desc' => 'Menunggu persetujuan (ACC) admin',
+                'time' => $this->formatDateTime($order->payment?->updated_at ?? $order->updated_at, 'Diajukan'),
+                'done' => true,
+            ];
+        } elseif ($statusKey === 'refunded') {
+            $timeline[] = [
+                'step' => 'Dana Dikembalikan (Refunded)',
+                'desc' => 'Pengajuan refund telah di-ACC admin',
+                'time' => $this->formatDateTime($order->payment?->updated_at ?? $order->updated_at, 'Selesai refund'),
+                'done' => true,
+            ];
+        } elseif ($statusKey === 'expired') {
+            $timeline[] = [
+                'step' => 'Pesanan Kedaluwarsa (Expired)',
+                'desc' => 'Batas waktu pembayaran terlewati',
+                'time' => $this->formatDateTime($order->updated_at, 'Expired'),
+                'done' => true,
+            ];
+        } elseif ($statusKey === 'cancelled') {
+            $timeline[] = [
+                'step' => 'Pesanan Dibatalkan / Gagal',
+                'desc' => 'Pesanan dihentikan sebelum selesai',
+                'time' => $this->formatDateTime($order->updated_at, 'Dibatalkan'),
+                'done' => true,
+            ];
+        }
+
+        return $timeline;
     }
 
     public function index(Request $request)

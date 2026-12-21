@@ -17,6 +17,18 @@
         </span>
     </div>
 
+    @if(session('success'))
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+            {{ session('success') }}
+        </div>
+    @endif
+
+    @if(session('error'))
+        <div class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+            {{ session('error') }}
+        </div>
+    @endif
+
     {{-- Kartu Ringkasan --}}
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
@@ -141,9 +153,14 @@
             </div>
         </div>
 
-        {{-- Panel Timeline Logistik --}}
+        {{-- Panel Timeline Logistik & ACC Refund --}}
         <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm">
             @if($selectedOrder)
+                @php
+                    $refundStatusUpper = strtoupper((string) ($selectedOrder->payment->status ?? $selectedOrder->status_pesanan ?? ''));
+                    $isRefundRequestedAdmin = $refundStatusUpper === 'REFUND_REQUESTED';
+                @endphp
+
                 <div class="border-b border-slate-100 pb-4 mb-5">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-[#297376]">Timeline Logistik</span>
                     <h2 class="text-base font-bold text-[#013137] mt-0.5">
@@ -151,6 +168,42 @@
                     </h2>
                     <p class="text-xs text-slate-500 mt-0.5">Status Saat Ini: <span class="font-semibold text-[#215E68]">{{ $selectedOrder->computed_status }}</span></p>
                 </div>
+
+                @if($isRefundRequestedAdmin)
+                    <div id="admin-refund-approval-box" class="mb-5 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 space-y-2.5">
+                        <div>
+                            <span class="inline-block text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900">
+                                Menunggu ACC Refund
+                            </span>
+                            <p class="text-xs font-bold text-[#013137] mt-1">
+                                Pengajuan Refund Pembeli
+                            </p>
+                            <p class="text-[11px] text-slate-600">
+                                Setujui untuk mengubah status menjadi Refunded atau tolak pengajuan ini.
+                            </p>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <form action="{{ route('admin.monitoring.refund.approve', $selectedOrder->id_orders) }}" method="POST" class="flex-1">
+                                @csrf
+                                <button type="submit"
+                                        onclick="return confirm('ACC refund untuk pesanan #{{ $selectedOrder->order_number }}?')"
+                                        class="w-full py-2 px-3 rounded-lg bg-[#215E68] hover:bg-[#013137] text-white text-xs font-semibold transition">
+                                    ACC Refund
+                                </button>
+                            </form>
+
+                            <form action="{{ route('admin.monitoring.refund.reject', $selectedOrder->id_orders) }}" method="POST">
+                                @csrf
+                                <button type="submit"
+                                        onclick="return confirm('Tolak pengajuan refund untuk pesanan #{{ $selectedOrder->order_number }}?')"
+                                        class="py-2 px-3 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold transition">
+                                    Tolak
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                @endif
 
                 <div class="space-y-4">
                     @foreach($selectedOrder->timeline as $item)

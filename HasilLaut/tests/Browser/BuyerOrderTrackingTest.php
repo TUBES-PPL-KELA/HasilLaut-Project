@@ -10,331 +10,372 @@ use Tests\DuskTestCase;
 
 class BuyerOrderTrackingTest extends DuskTestCase
 {
-    private function createBuyerUser(): User
+    private function createBuyerUser(string $suffix = ''): User
     {
-        $userColumns = Schema::getColumnListing('users');
-
-        $query = User::query();
-        if (in_array('role', $userColumns, true)) {
-            $query->where('role', 'pembeli');
-        }
-        $existingUser = $query->first();
-        if ($existingUser) {
-            return $existingUser;
-        }
-
-        $unique = uniqid();
+        $cols = Schema::getColumnListing('users');
+        $unique = ($suffix ? $suffix . '_' : '') . uniqid();
+        $now = now();
         $data = [];
 
-        if (in_array('name', $userColumns, true)) {
+        if (in_array('name', $cols, true)) {
             $data['name'] = 'Pembeli Dusk ' . $unique;
         }
-        if (in_array('username', $userColumns, true)) {
-            $data['username'] = 'dusk_pembeli_' . $unique;
+        if (in_array('username', $cols, true)) {
+            $data['username'] = 'dusk_buyer_' . $unique;
         }
-        if (in_array('email', $userColumns, true)) {
-            $data['email'] = 'dusk_pembeli_' . $unique . '@hasillaut.test';
+        if (in_array('email', $cols, true)) {
+            $data['email'] = 'dusk_buyer_' . $unique . '@hasillaut.test';
         }
-        if (in_array('phone', $userColumns, true)) {
-            $data['phone'] = '0812' . random_int(10000000, 99999999);
-        }
-        if (in_array('password', $userColumns, true)) {
+        if (in_array('password', $cols, true)) {
             $data['password'] = bcrypt('password123');
         }
-        if (in_array('role', $userColumns, true)) {
+        if (in_array('role', $cols, true)) {
             $data['role'] = 'pembeli';
         }
-        if (in_array('created_at', $userColumns, true)) {
-            $data['created_at'] = now();
+        if (in_array('created_at', $cols, true)) {
+            $data['created_at'] = $now;
         }
-        if (in_array('updated_at', $userColumns, true)) {
-            $data['updated_at'] = now();
+        if (in_array('updated_at', $cols, true)) {
+            $data['updated_at'] = $now;
         }
 
         $id = DB::table('users')->insertGetId($data);
-        $keyName = (new User())->getKeyName();
+        $pk = (new User())->getKeyName();
 
-        return User::where($keyName, $id)->firstOrFail();
+        return User::where($pk, $id)->firstOrFail();
     }
 
-    private function resolveProductTableAndId(): array
+    private function createOrderRecord(User $buyer, array $overrides = []): int
     {
-        $candidates = ['products', 'product', 'produk'];
-        $table = null;
+        $cols = Schema::getColumnListing('orders');
+        $now = now();
+        $buyerId = (int) ($buyer->id_users ?? $buyer->id);
+        $unique = strtoupper(uniqid());
 
-        foreach ($candidates as $name) {
-            if (Schema::hasTable($name)) {
-                $table = $name;
-                break;
+        $data = array_merge([
+            'order_number' => 'HL-DUSK-' . $unique,
+            'users_id_users' => $buyerId,
+            'status_pesanan' => 'Menunggu Kurir',
+            'subtotal_amount' => 50000,
+            'shipping_cost' => 15000,
+            'service_fee' => 2500,
+            'total_amount' => 67500,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], $overrides);
+
+        $filtered = array_intersect_key($data, array_flip($cols));
+        $insertedId = DB::table('orders')->insertGetId($filtered);
+        $pk = in_array('id_orders', $cols, true) ? 'id_orders' : 'id';
+        $row = DB::table('orders')->where($pk, $insertedId)->first();
+
+        return (int) ($row->id_orders ?? $row->id ?? $insertedId);
+    }
+
+    private function resolveShipmentStatusValue(string $table, string $desired): string
+    {
+        if (!Schema::hasColumn($table, 'status')) {
+            return $desired;
+        }
+
+        $columns = DB::select("SHOW COLUMNS FROM `{$table}` LIKE 'status'");
+        if (empty($columns)) {
+            return $desired;
+        }
+
+        $type = (string) ($columns[0]->Type ?? '');
+        if (!preg_match('/^enum\((.+)\)$/i', $type, $matches)) {
+            return $desired;
+        }
+
+        preg_match_all("/'((?:\\\\'|[^'])*)'/", $matches[1], $values);
+        $options = array_map(
+            fn ($v) => str_replace("\\'", "'", $v),
+            $values[1] ?? []
+        );
+
+        foreach ($options as $opt) {
+            if (mb_strtolower($opt) === mb_strtolower($desired)) {
+                return $opt;
             }
         }
 
+        return $options[0] ?? $desired;
+    }
+
+    private function createShipmentRecord(int $orderId, array $overrides = []): void
+    {
+        $table = Schema::hasTable('shipment') ? 'shipment' : (Schema::hasTable('shipments') ? 'shipments' : null);
         if (!$table) {
-            return ['table' => null, 'id' => null];
+            return;
         }
 
-        $columns = Schema::getColumnListing($table);
-        $pkColumn = null;
-
-        foreach (['id_product', 'id_products', 'id_produk', 'id'] as $col) {
-            if (in_array($col, $columns, true)) {
-                $pkColumn = $col;
-                break;
-            }
-        }
-
-        if (!$pkColumn && !empty($columns)) {
-            $pkColumn = $columns[0];
-        }
-
-        if (!$pkColumn) {
-            return ['table' => $table, 'id' => null];
-        }
-
-        $existingId = DB::table($table)->value($pkColumn);
-        if ($existingId !== null) {
-            return ['table' => $table, 'id' => (int) $existingId];
-        }
-
+        $cols = Schema::getColumnListing($table);
         $now = now();
-        $productData = [];
+        $fk = in_array('orders_id_orders', $cols, true) ? 'orders_id_orders' : 'order_id';
 
-        foreach (['name', 'nama_produk', 'nama'] as $nameCol) {
-            if (in_array($nameCol, $columns, true)) {
-                $productData[$nameCol] = 'Ikan Kakap Merah Segar';
-                break;
-            }
-        }
-        foreach (['price', 'harga'] as $priceCol) {
-            if (in_array($priceCol, $columns, true)) {
-                $productData[$priceCol] = 68000;
-                break;
-            }
-        }
-        foreach (['stock', 'stok'] as $stockCol) {
-            if (in_array($stockCol, $columns, true)) {
-                $productData[$stockCol] = 50;
-                break;
-            }
-        }
-        if (in_array('hub_name', $columns, true)) {
-            $productData['hub_name'] = 'HasilLaut Hub Pangandaran';
-        }
-        if (in_array('created_at', $columns, true)) {
-            $productData['created_at'] = $now;
-        }
-        if (in_array('updated_at', $columns, true)) {
-            $productData['updated_at'] = $now;
+        $data = array_merge([
+            $fk => $orderId,
+            'status' => 'assigned',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], $overrides);
+
+        if (isset($data['status']) && is_string($data['status'])) {
+            $data['status'] = $this->resolveShipmentStatusValue($table, $data['status']);
         }
 
-        if (empty($productData)) {
-            return ['table' => $table, 'id' => null];
-        }
-
-        $insertedId = (int) DB::table($table)->insertGetId($productData);
-
-        return ['table' => $table, 'id' => $insertedId];
+        $filtered = array_intersect_key($data, array_flip($cols));
+        DB::table($table)->insert($filtered);
     }
 
-    private function createSampleOrderForBuyer(User $buyer, string $shipmentStatus = 'packed'): array
+    private function createPaymentRecord(int $orderId, string $status = 'paid', string $method = 'QRIS'): void
     {
-        $orderNumber = 'ORD-DUSK-' . strtoupper(uniqid());
+        if (!Schema::hasTable('payments')) {
+            return;
+        }
+
+        $cols = Schema::getColumnListing('payments');
         $now = now();
-        $orderColumns = Schema::getColumnListing('orders');
-        $buyerId = $buyer->id_users ?? $buyer->id;
+        $fk = in_array('orders_id_orders', $cols, true) ? 'orders_id_orders' : 'order_id';
 
-        $orderData = [];
-        if (in_array('users_id_users', $orderColumns, true)) {
-            $orderData['users_id_users'] = $buyerId;
-        } elseif (in_array('user_id', $orderColumns, true)) {
-            $orderData['user_id'] = $buyer->id;
-        }
-
-        if (in_array('order_number', $orderColumns, true)) {
-            $orderData['order_number'] = $orderNumber;
-        }
-        if (in_array('status_pesanan', $orderColumns, true)) {
-            $orderData['status_pesanan'] = $shipmentStatus === 'delivered' ? 'PAID' : 'UNPAID';
-        }
-        if (in_array('payment_method', $orderColumns, true)) {
-            $orderData['payment_method'] = 'COD';
-        }
-        if (in_array('subtotal_amount', $orderColumns, true)) {
-            $orderData['subtotal_amount'] = 68000;
-        }
-        if (in_array('shipping_cost', $orderColumns, true)) {
-            $orderData['shipping_cost'] = 15000;
-        }
-        if (in_array('service_fee', $orderColumns, true)) {
-            $orderData['service_fee'] = 0;
-        }
-        if (in_array('total_amount', $orderColumns, true)) {
-            $orderData['total_amount'] = 83000;
-        }
-        if (in_array('created_at', $orderColumns, true)) {
-            $orderData['created_at'] = $now;
-        }
-        if (in_array('updated_at', $orderColumns, true)) {
-            $orderData['updated_at'] = $now;
-        }
-
-        $insertedId = DB::table('orders')->insertGetId($orderData);
-
-        // Ambil primary key aktual dari record order (misalnya id_orders atau id)
-        $orderPk = in_array('id_orders', $orderColumns, true)
-            ? 'id_orders'
-            : (in_array('id', $orderColumns, true) ? 'id' : $orderColumns[0]);
-
-        $createdOrder = DB::table('orders')
-            ->where($orderPk, $insertedId)
-            ->first();
-
-        if (!$createdOrder && isset($orderData['order_number'])) {
-            $createdOrder = DB::table('orders')
-                ->where('order_number', $orderData['order_number'])
-                ->first();
-        }
-
-        $routeOrderId = $createdOrder->id_orders ?? ($createdOrder->id ?? $insertedId);
-
-        if (Schema::hasTable('shipments')) {
-            $shipmentColumns = Schema::getColumnListing('shipments');
-            $shipmentData = [];
-
-            foreach (['orders_id_orders', 'order_id', 'id_orders', 'orders_id'] as $fkCol) {
-                if (in_array($fkCol, $shipmentColumns, true)) {
-                    $shipmentData[$fkCol] = $routeOrderId;
-                    break;
-                }
-            }
-
-            if (in_array('status', $shipmentColumns, true)) {
-                $shipmentData['status'] = $shipmentStatus;
-            }
-            if ($shipmentStatus === 'delivered' && in_array('image', $shipmentColumns, true)) {
-                $shipmentData['image'] = 'bukti-serah-terima/sample.jpg';
-            }
-            if (in_array('created_at', $shipmentColumns, true)) {
-                $shipmentData['created_at'] = $now;
-            }
-            if (in_array('updated_at', $shipmentColumns, true)) {
-                $shipmentData['updated_at'] = $now;
-            }
-
-            if (!empty($shipmentData)) {
-                DB::table('shipments')->insert($shipmentData);
-            }
-        }
-
-        if (Schema::hasTable('order_items')) {
-            $itemColumns = Schema::getColumnListing('order_items');
-            $itemData = [];
-            $product = $this->resolveProductTableAndId();
-            $productId = $product['id'];
-
-            foreach (['orders_id_orders', 'order_id', 'id_orders', 'orders_id'] as $fkCol) {
-                if (in_array($fkCol, $itemColumns, true)) {
-                    $itemData[$fkCol] = $routeOrderId;
-                    break;
-                }
-            }
-
-            if (in_array('product_id_product', $itemColumns, true)) {
-                if ($productId === null) {
-                    $this->markTestSkipped("Tidak dapat menemukan/membuat record produk untuk mengisi product_id_product.");
-                }
-                $itemData['product_id_product'] = $productId;
-            } elseif (in_array('product_id', $itemColumns, true) && $productId !== null) {
-                $itemData['product_id'] = $productId;
-            }
-
-            if (in_array('quantity', $itemColumns, true)) {
-                $itemData['quantity'] = 1;
-            }
-            if (in_array('price', $itemColumns, true)) {
-                $itemData['price'] = 68000;
-            }
-            if (in_array('subtotal', $itemColumns, true)) {
-                $itemData['subtotal'] = 68000;
-            }
-            if (in_array('created_at', $itemColumns, true)) {
-                $itemData['created_at'] = $now;
-            }
-            if (in_array('updated_at', $itemColumns, true)) {
-                $itemData['updated_at'] = $now;
-            }
-
-            if (!empty($itemData)) {
-                DB::table('order_items')->insert($itemData);
-            }
-        }
-
-        return [
-            'id' => $routeOrderId,
-            'order_number' => $orderNumber,
+        $data = [
+            $fk => $orderId,
+            'payment_gateway_inv_id' => 'INV-DUSK-' . strtoupper(uniqid()),
+            'payment_method' => $method,
+            'method' => $method,
+            'amount' => 67500,
+            'status' => $status,
+            'created_at' => $now,
+            'updated_at' => $now,
         ];
+
+        $filtered = array_intersect_key($data, array_flip($cols));
+        DB::table('payments')->insert($filtered);
     }
 
-    public function test_sidebar_pesanan_saya_navigates_to_orders_not_cart(): void
+    // TC-PBI16-01: Daftar seluruh riwayat pesanan pembeli
+    public function test_tc_pbi16_01_buyer_order_history_listed(): void
     {
-        $buyer = $this->createBuyerUser();
+        $buyer = $this->createBuyerUser('01');
+        $ord1 = $this->createOrderRecord($buyer, ['order_number' => 'HL-20261215-001', 'total_amount' => 65000]);
+        $ord2 = $this->createOrderRecord($buyer, ['order_number' => 'HL-20261215-002', 'total_amount' => 75000]);
+        $ord3 = $this->createOrderRecord($buyer, ['order_number' => 'HL-20261210-009', 'total_amount' => 90000]);
+
+        $this->createShipmentRecord($ord1, ['status' => 'assigned']);
+        $this->createShipmentRecord($ord2, ['status' => 'picked_up']);
+        $this->createShipmentRecord($ord3, ['status' => 'delivered']);
 
         $this->browse(function (Browser $browser) use ($buyer) {
             $browser->loginAs($buyer)
-                ->visit('/pembeli/keranjang')
-                ->assertPathIs('/pembeli/keranjang')
-                ->clickLink('Pesanan Saya')
-                ->waitForLocation('/pesanan-saya')
-                ->assertPathIs('/pesanan-saya')
-                ->assertDontSee('Keranjang belanja kamu masih kosong');
+                ->visit('/pesanan-saya')
+                ->assertSee('HL-20261215-001')
+                ->assertSee('HL-20261215-002')
+                ->assertSee('HL-20261210-009');
         });
     }
 
-    public function test_tracking_page_shows_preparation_stage_properly(): void
+    // TC-PBI16-02: Filter riwayat pesanan berdasarkan status pembayaran & pengiriman
+    public function test_tc_pbi16_02_filter_order_history_by_payment_and_shipment_status(): void
     {
-        $buyer = $this->createBuyerUser();
-        $order = $this->createSampleOrderForBuyer($buyer, 'packed');
+        $buyer = $this->createBuyerUser('02');
+        $paidOrder = $this->createOrderRecord($buyer, ['order_number' => 'HL-FLT-PAID-02']);
+        $expiredOrder = $this->createOrderRecord($buyer, ['order_number' => 'HL-FLT-EXP-02']);
 
-        $this->browse(function (Browser $browser) use ($buyer, $order) {
+        $this->createPaymentRecord($paidOrder, 'paid');
+        $this->createPaymentRecord($expiredOrder, 'expired');
+        $this->createShipmentRecord($paidOrder, ['status' => 'picked_up']);
+        $this->createShipmentRecord($expiredOrder, ['status' => 'assigned']);
+
+        $this->browse(function (Browser $browser) use ($buyer) {
             $browser->loginAs($buyer)
-                ->visit('/pesanan-saya/' . $order['id'])
-                ->waitForText('Status Pesanan & Lacak Pengiriman')
-                ->assertSee('Tahap 2 dari 4: Sedang Disiapkan di Hub')
-                ->assertSee('Pesanan Dibuat')
+                ->visit('/pesanan-saya?payment_status=paid')
+                ->assertSee('HL-FLT-PAID-02')
+                ->assertDontSee('HL-FLT-EXP-02')
+                ->visit('/pesanan-saya?shipment_status=picked_up')
+                ->assertSee('HL-FLT-PAID-02')
+                ->assertDontSee('HL-FLT-EXP-02')
+                ->visit('/pesanan-saya')
+                ->assertSee('HL-FLT-PAID-02')
+                ->assertSee('HL-FLT-EXP-02');
+        });
+    }
+
+    // TC-PBI16-03: Detail pesanan saat tahap awal / persiapan sebelum kurir aktif
+    public function test_tc_pbi16_03_tracking_pending_stage(): void
+    {
+        $buyer = $this->createBuyerUser('03');
+        $orderId = $this->createOrderRecord($buyer, [
+            'order_number' => 'HL-20261215-001',
+            'status_pesanan' => 'Menunggu Kurir',
+            'subtotal_amount' => 50000,
+            'shipping_cost' => 15000,
+            'total_amount' => 65000,
+        ]);
+        $this->createPaymentRecord($orderId, 'paid', 'QRIS');
+        $this->createShipmentRecord($orderId, ['status' => 'assigned', 'kurir_detail_id' => null]);
+
+        $this->browse(function (Browser $browser) use ($buyer, $orderId) {
+            $browser->loginAs($buyer)
+                ->visit('/pesanan-saya/' . $orderId)
+                ->assertSee('HL-20261215-001')
+                ->assertSee('Lunas')
+                ->assertSee('Rp 50.000')
+                ->assertSee('Rp 15.000')
+                ->assertSee('Rp 65.000')
+                ->assertSee('Pesanan Dibuat');
+        });
+    }
+
+    // TC-PBI16-04: Detail pesanan saat tahap persiapan/pengemasan tanpa peta & kurir
+    public function test_tc_pbi16_04_tracking_packed_stage_hides_map(): void
+    {
+        $buyer = $this->createBuyerUser('04');
+        $orderId = $this->createOrderRecord($buyer, [
+            'order_number' => 'HL-20261215-002',
+            'status_pesanan' => 'Produk Disiapkan',
+        ]);
+        $this->createPaymentRecord($orderId, 'paid');
+        $this->createShipmentRecord($orderId, ['status' => 'assigned', 'kurir_detail_id' => null]);
+
+        $this->browse(function (Browser $browser) use ($buyer, $orderId) {
+            $browser->loginAs($buyer)
+                ->visit('/pesanan-saya/' . $orderId)
+                ->assertSee('HL-20261215-002')
                 ->assertSee('Pesanan Disiapkan')
-                ->assertSee('Dijemput Kurir')
-                ->assertSee('Dalam Pengiriman')
-                ->assertSee('Pesanan Selesai')
-                ->assertPresent('#hub-preparation-info')
-                ->assertSee('#' . $order['order_number'])
-                ->assertSee('Cash on Delivery (COD)')
-                ->assertSee('Rp 83.000');
+                ->assertMissing('#courier-profile-card');
         });
     }
 
-    public function test_tracking_page_shows_live_map_when_in_transit(): void
+    // TC-PBI16-05: Profil kurir, assigned_at, dan peta saat status 'assigned'
+    public function test_tc_pbi16_05_tracking_assigned_shows_courier_and_map(): void
     {
-        $buyer = $this->createBuyerUser();
-        $order = $this->createSampleOrderForBuyer($buyer, 'in_transit');
+        $buyer = $this->createBuyerUser('05');
+        $orderId = $this->createOrderRecord($buyer, [
+            'order_number' => 'HL-20261215-005',
+            'kurir_latitude' => -7.68450000,
+            'kurir_longitude' => 108.65120000,
+            'delivery_latitude' => -7.69120000,
+            'delivery_longitude' => 108.65680000,
+        ]);
+        $this->createPaymentRecord($orderId, 'paid');
+        $this->createShipmentRecord($orderId, [
+            'status' => 'assigned',
+            'assigned_at' => '2026-12-15 09:05:00',
+        ]);
 
-        $this->browse(function (Browser $browser) use ($buyer, $order) {
+        $this->browse(function (Browser $browser) use ($buyer, $orderId) {
             $browser->loginAs($buyer)
-                ->visit('/pesanan-saya/' . $order['id'])
-                ->waitForText('Status Pesanan & Lacak Pengiriman')
+                ->visit('/pesanan-saya/' . $orderId)
+                ->assertSee('HL-20261215-005')
+                ->assertSee('Dijemput Kurir')
+                ->assertPresent('#live-map-container');
+        });
+    }
+
+    // TC-PBI16-06: Pembaruan koordinat kurir & picked_up_at saat status 'picked_up'
+    public function test_tc_pbi16_06_tracking_picked_up_updates_courier_coordinates(): void
+    {
+        $buyer = $this->createBuyerUser('06');
+        $orderId = $this->createOrderRecord($buyer, [
+            'order_number' => 'HL-20261215-006',
+            'kurir_latitude' => -7.68450000,
+            'kurir_longitude' => 108.65120000,
+            'delivery_latitude' => -7.69120000,
+            'delivery_longitude' => 108.65680000,
+        ]);
+        $this->createPaymentRecord($orderId, 'paid');
+        $this->createShipmentRecord($orderId, [
+            'status' => 'picked_up',
+            'picked_up_at' => '2026-12-15 09:15:00',
+        ]);
+
+        $this->browse(function (Browser $browser) use ($buyer, $orderId) {
+            $browser->loginAs($buyer)
+                ->visit('/pesanan-saya/' . $orderId)
+                ->assertSee('HL-20261215-006')
+                ->assertSee('Dalam Pengiriman')
+                ->assertSee('Telah Diterima Kurir')
+                ->assertPresent('#live-map-container');
+        });
+    }
+
+    // TC-PBI16-07: Timestamp & foto bukti serah terima saat status 'delivered'
+    public function test_tc_pbi16_07_tracking_delivered_shows_timestamps_and_pod(): void
+    {
+        $buyer = $this->createBuyerUser('07');
+        $orderId = $this->createOrderRecord($buyer, ['order_number' => 'HL-20261215-007']);
+        $this->createPaymentRecord($orderId, 'paid');
+        $this->createShipmentRecord($orderId, [
+            'status' => 'delivered',
+            'assigned_at' => '2026-12-15 09:05:00',
+            'picked_up_at' => '2026-12-15 09:15:00',
+            'delivered_at' => '2026-12-15 09:42:00',
+            'image' => 'pod_photos/pod_hl_20261215_003.jpg',
+        ]);
+
+        $this->browse(function (Browser $browser) use ($buyer, $orderId) {
+            $browser->loginAs($buyer)
+                ->visit('/pesanan-saya/' . $orderId)
+                ->assertSee('HL-20261215-007')
+                ->assertSee('Pesanan Selesai')
+                ->assertSee('Lunas Diterima Kurir')
+                ->assertPresent('#proof-of-delivery-card')
+                ->assertPresent('#proof-image');
+        });
+    }
+
+    // TC-PBI16-08: Status pembayaran unpaid / expired / refunded
+    public function test_tc_pbi16_08_unpaid_expired_refunded_order_status(): void
+    {
+        $buyer = $this->createBuyerUser('08');
+        $orderId = $this->createOrderRecord($buyer, ['order_number' => 'HL-20261214-010']);
+        $this->createPaymentRecord($orderId, 'expired');
+        $this->createShipmentRecord($orderId, ['status' => 'assigned']);
+
+        $this->browse(function (Browser $browser) use ($buyer, $orderId) {
+            $browser->loginAs($buyer)
+                ->visit('/pesanan-saya/' . $orderId)
+                ->assertSee('HL-20261214-010')
+                ->assertSourceHas('EXPIRED');
+        });
+    }
+
+    // TC-PBI16-09: Koordinat GPS kurir NULL saat assigned/picked_up tetap aman
+    public function test_tc_pbi16_09_null_courier_coordinates_handled_gracefully(): void
+    {
+        $buyer = $this->createBuyerUser('09');
+        $orderId = $this->createOrderRecord($buyer, [
+            'order_number' => 'HL-20261215-009',
+            'kurir_latitude' => null,
+            'kurir_longitude' => null,
+            'delivery_latitude' => -7.69120000,
+            'delivery_longitude' => 108.65680000,
+        ]);
+        $this->createPaymentRecord($orderId, 'paid');
+        $this->createShipmentRecord($orderId, ['status' => 'picked_up']);
+
+        $this->browse(function (Browser $browser) use ($buyer, $orderId) {
+            $browser->loginAs($buyer)
+                ->visit('/pesanan-saya/' . $orderId)
+                ->assertSee('HL-20261215-009')
                 ->assertSee('Dalam Pengiriman');
         });
     }
 
-    public function test_tracking_page_shows_delivered_summary_and_proof(): void
+    // TC-PBI16-10: Pembeli A tidak boleh dapat mengakses detail/pelacakan pesanan milik Pembeli B
+    public function test_tc_pbi16_10_buyer_cannot_access_other_buyer_order(): void
     {
-        $buyer = $this->createBuyerUser();
-        $order = $this->createSampleOrderForBuyer($buyer, 'delivered');
+        $buyerA = $this->createBuyerUser('10A');
+        $buyerB = $this->createBuyerUser('10B');
+        $otherOrderId = $this->createOrderRecord($buyerB, ['order_number' => 'HL-OTHER-88']);
+        $this->createPaymentRecord($otherOrderId, 'paid');
+        $this->createShipmentRecord($otherOrderId, ['status' => 'picked_up']);
 
-        $this->browse(function (Browser $browser) use ($buyer, $order) {
-            $browser->loginAs($buyer)
-                ->visit('/pesanan-saya/' . $order['id'])
-                ->waitForText('Status Pesanan & Lacak Pengiriman')
-                ->assertSee('Pesanan Selesai');
+        $this->browse(function (Browser $browser) use ($buyerA, $otherOrderId) {
+            $browser->loginAs($buyerA)
+                ->visit('/pesanan-saya/' . $otherOrderId)
+                ->assertDontSee('HL-OTHER-88');
         });
     }
 }

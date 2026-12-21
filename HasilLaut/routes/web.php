@@ -12,6 +12,7 @@ use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PembeliProfileController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\BuyerOrderTrackingController;
+use App\Http\Controllers\OrderRefundController;
 use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\CategoryController;
@@ -88,6 +89,9 @@ Route::middleware(['auth', 'role:pembeli'])->group(function () {
         ->name('buyer.orders.index');
     Route::get('/pesanan-saya/{id_orders}', [BuyerOrderTrackingController::class, 'show'])
         ->name('buyer.orders.show');
+    Route::post('/pesanan-saya/{id_orders}/refund', [OrderRefundController::class, 'requestRefund'])
+        ->whereNumber('id_orders')
+        ->name('buyer.orders.refund');
 
     // Redirect ke halaman Status Pesanan & Lacak Pengiriman (PBI-16)
     Route::get('/pesanan/status', function (\Illuminate\Http\Request $request) {
@@ -204,10 +208,16 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         ->whereNumber('id')
         ->name('admin.orders.cancel-assignment');
 
-    // Modul PBI-07: Pemantauan Operasional Pesanan
+    // Modul PBI-07: Pemantauan Operasional Pesanan & ACC Refund
     Route::prefix('admin/monitoring-pesanan')->name('admin.monitoring.')->group(function () {
         Route::get('/', [OrderMonitoringController::class, 'index'])->name('index');
         Route::get('/{id}', [OrderMonitoringController::class, 'show'])->whereNumber('id')->name('show');
+        Route::post('/{id}/refund/acc', [OrderRefundController::class, 'approveRefund'])
+            ->whereNumber('id')
+            ->name('refund.approve');
+        Route::post('/{id}/refund/tolak', [OrderRefundController::class, 'rejectRefund'])
+            ->whereNumber('id')
+            ->name('refund.reject');
     });
 
     // Modul Manajemen Pengguna (Admin, Kurir, Pembeli)
