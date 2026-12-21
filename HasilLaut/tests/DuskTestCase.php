@@ -28,6 +28,8 @@ abstract class DuskTestCase extends BaseTestCase
             '--window-size=1440,900',
             '--start-maximized',
             '--no-sandbox',
+            '--disable-search-engine-choice-screen',
+            '--disable-smooth-scrolling',
             '--disable-dev-shm-usage',
             '--disable-gpu',
             '--remote-allow-origins=*',
