@@ -94,6 +94,35 @@ class KurirDeliveryController extends Controller
         $activeDeliveries = $shipments->where('status', 'picked_up')->values();
         $queuedDeliveries = $shipments->where('status', 'assigned')->values();
 
+        // Daftar untuk kontainer "Daftar Tugas Masuk Antrian Hub":
+        // tetap menampilkan assigned, picked_up (status berubah ke Delivery),
+        // dan delivered terbatas 3 hari terakhir agar rapi.
+        $threeDaysAgo = now()->subDays(3)->startOfDay();
+        $statusPriority = [
+            'assigned'  => 1,
+            'picked_up' => 2,
+            'delivered' => 3,
+        ];
+
+        $hubQueueDeliveries = $shipments
+            ->filter(function (Shipment $s) use ($threeDaysAgo) {
+                if (in_array($s->status, ['assigned', 'picked_up'], true)) {
+                    return true;
+                }
+
+                if ($s->status === 'delivered') {
+                    $doneAt = $s->delivered_at ?? $s->updated_at ?? $s->created_at;
+                    return $doneAt && $doneAt->greaterThanOrEqualTo($threeDaysAgo);
+                }
+
+                return false;
+            })
+            ->sortBy(function (Shipment $s) use ($statusPriority) {
+                $prio = $statusPriority[$s->status] ?? 9;
+                return sprintf('%d-%010d', $prio, 9999999999 - (int) $s->id_shipment);
+            })
+            ->values();
+
         // 4 Kartu Statistik
         $today = now()->toDateString();
         $stats = [
@@ -118,6 +147,7 @@ class KurirDeliveryController extends Controller
             'kurirDetail',
             'activeDeliveries',
             'queuedDeliveries',
+            'hubQueueDeliveries',
             'stats'
         ));
     }

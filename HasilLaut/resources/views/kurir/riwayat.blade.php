@@ -6,6 +6,10 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Riwayat Tugas Kurir — HasilLaut</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>body { font-family: 'Poppins', sans-serif; }</style>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased pb-20 md:pb-0">
 <div class="min-h-screen flex">
@@ -13,7 +17,7 @@
     @include('partials.sidebar-kurir')
 
     <!-- Wrapper Konten -->
-    <div class="flex-1 flex flex-col min-w-0 md:pl-64">
+    <div id="kurir-main-wrapper" class="flex-1 flex flex-col min-w-0">
         <!-- Navbar Kurir -->
         @include('partials.navbar-kurir')
 

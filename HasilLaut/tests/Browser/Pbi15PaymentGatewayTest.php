@@ -34,6 +34,23 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
 {
     private const PREFIX = 'DUSK-PBI15-';
 
+    /**
+     * Jeda antar tahap (ms) agar alur pengujian di browser mudah diamati saat demo/audit.
+     */
+    private const STEP_PAUSE_MS = 2500;
+
+    /**
+     * Jeda di akhir tampilan hasil (ms) sebelum browser ditutup.
+     */
+    private const RESULT_PAUSE_MS = 6000;
+
+    /**
+     * Set false agar data hasil testing tetap tersimpan di database (tidak dihapus otomatis).
+     */
+    private const CLEANUP_TEST_DATA = false;
+
+    private string $runId = '';
+
     /** @var array<int> */
     private array $createdUserIds = [];
 
@@ -58,12 +75,19 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->cleanupTestData();
+        $this->runId = date('His');
+
+        if (self::CLEANUP_TEST_DATA) {
+            $this->cleanupTestData();
+        }
     }
 
     protected function tearDown(): void
     {
-        $this->cleanupTestData();
+        if (self::CLEANUP_TEST_DATA) {
+            $this->cleanupTestData();
+        }
+
         parent::tearDown();
     }
 
@@ -152,9 +176,11 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
 
     private function createDummyBuyer(string $suffix, string $plainPassword = 'password123'): User
     {
+        $uniqueSuffix = $suffix . '-' . $this->runId;
+
         $user = new User();
-        $user->name = self::PREFIX . 'PEMBELI-' . $suffix;
-        $user->username = self::PREFIX . 'pembeli-' . $suffix;
+        $user->name = self::PREFIX . 'PEMBELI-' . $uniqueSuffix;
+        $user->username = self::PREFIX . 'pembeli-' . $uniqueSuffix;
         $user->password = Hash::make($plainPassword);
         $user->role = 'pembeli';
         $user->save();
@@ -183,7 +209,7 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
         }
 
         $productId = DB::table('product')->insertGetId([
-            'name' => self::PREFIX . 'Ikan-Segar-' . $suffix,
+            'name' => self::PREFIX . 'Ikan-Segar-' . $suffix . '-' . $this->runId,
             'description' => 'Produk uji otomatis PBI-15',
             'price' => $price,
             'max_storage_days' => 3,
@@ -224,7 +250,7 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
         $total = $subtotal + $shipping + 2500;
 
         $order = Order::create([
-            'order_number' => self::PREFIX . 'ORD-' . $suffix,
+            'order_number' => self::PREFIX . 'ORD-' . $suffix . '-' . $this->runId,
             'is_pangandaran_area' => 1,
             'subtotal_amount' => $subtotal,
             'shipping_cost' => $shipping,
@@ -271,10 +297,13 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
 
         $browser->visit('/login')
             ->waitFor('input[name="username"]', 5)
+            ->pause(800)
             ->type('username', $buyer->username)
             ->type('password', $plainPassword)
+            ->pause(1000)
             ->press('button[type="submit"]')
-            ->waitForLocation('/pembeli/katalog', 10);
+            ->waitForLocation('/pembeli/katalog', 10)
+            ->pause(1200);
     }
 
     /**
@@ -294,23 +323,34 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
 
             $browser->visit('/pembeli/checkout')
                 ->waitFor('#pay-button', 5)
-                ->assertSee('Konfirmasi Pesanan & Pembayaran');
+                ->assertSee('Konfirmasi Pesanan & Pembayaran')
+                ->pause(self::STEP_PAUSE_MS);
 
-            // Pasang hook ringan pada window.snap.pay agar test dapat memverifikasi snap_token tanpa terblokir pop-up eksternal
+            // Bungkus window.snap.pay agar snap_token tetap terverifikasi sekaligus menampilkan pop-up Midtrans asli
             $browser->script("
                 window.__capturedSnapToken = null;
-                window.snap = window.snap || {};
-                window.snap.pay = function(token, callbacks) {
-                    window.__capturedSnapToken = token;
-                };
+                if (window.snap && typeof window.snap.pay === 'function') {
+                    const __origSnapPay = window.snap.pay.bind(window.snap);
+                    window.snap.pay = function(token, callbacks) {
+                        window.__capturedSnapToken = token;
+                        return __origSnapPay(token, callbacks);
+                    };
+                } else {
+                    window.snap = window.snap || {};
+                    window.snap.pay = function(token, callbacks) {
+                        window.__capturedSnapToken = token;
+                    };
+                }
             ");
 
             $browser->click('input[name="payment_method"][value="qris"]')
+                ->pause(self::STEP_PAUSE_MS)
                 ->click('#pay-button')
                 ->waitUsing(15, 300, function () use ($browser) {
                     $token = $browser->script('return window.__capturedSnapToken;')[0] ?? null;
                     return is_string($token) && strlen($token) > 5;
-                });
+                })
+                ->pause(self::RESULT_PAUSE_MS);
 
             $capturedToken = $browser->script('return window.__capturedSnapToken;')[0] ?? null;
             $this->assertNotEmpty($capturedToken, 'Snap Token Midtrans gagal dihasilkan.');
@@ -372,14 +412,17 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
 
             $browser->visit('/pesanan-saya/' . $order->id_orders)
                 ->waitFor('#badge-payment', 5)
+                ->pause(self::STEP_PAUSE_MS)
                 ->assertSee($order->order_number)
-                ->assertSeeIn('#badge-payment', 'PAID');
+                ->assertSeeIn('#badge-payment', 'PAID')
+                ->pause(self::RESULT_PAUSE_MS);
         });
     }
 
     /**
-     * TC-PAY-003 (Positif - Webhook Expire):
-     * Webhook 'expire' dengan signature valid -> HTTP 200, payment 'expired',
+     * TC-PAY-003 (Positif - Checkout Tidak Dibayar hingga Webhook Expire):
+     * Pembeli checkout QRIS sehingga pop-up Midtrans muncul selama 4 detik lalu tidak dibayar,
+     * kemudian webhook 'expire' masuk dengan signature valid -> HTTP 200, payment 'expired',
      * order 'Dibatalkan', stok produk tetap utuh, dan tampil EXPIRED di UI pembeli.
      */
     public function testTcPay003WebhookExpireCancelsOrderAndPreservesStock(): void
@@ -387,7 +430,54 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
         $plainPassword = 'password123';
         $buyer = $this->createDummyBuyer('03', $plainPassword);
         [$productId, $batch] = $this->createDummyProductWithStock($buyer, '03', 10, 50000);
-        [$order, $payment] = $this->createPendingDigitalOrder($buyer, $productId, 'EXPIRE-03', 2, 50000);
+        $this->addProductToCart($buyer, $productId, 2);
+
+        $this->browse(function (Browser $browser) use ($buyer, $plainPassword) {
+            $this->loginAsBuyer($browser, $buyer, $plainPassword);
+
+            $browser->visit('/pembeli/checkout')
+                ->waitFor('#pay-button', 5)
+                ->assertSee('Konfirmasi Pesanan & Pembayaran')
+                ->pause(self::STEP_PAUSE_MS);
+
+            // Bungkus window.snap.pay agar pop-up Midtrans tampil di layar lalu dibiarkan tidak dibayar (expire)
+            $browser->script("
+                window.__capturedSnapToken = null;
+                if (window.snap && typeof window.snap.pay === 'function') {
+                    const __origSnapPay = window.snap.pay.bind(window.snap);
+                    window.snap.pay = function(token, callbacks) {
+                        window.__capturedSnapToken = token;
+                        return __origSnapPay(token, callbacks);
+                    };
+                } else {
+                    window.snap = window.snap || {};
+                    window.snap.pay = function(token, callbacks) {
+                        window.__capturedSnapToken = token;
+                    };
+                }
+            ");
+
+            $browser->click('input[name="payment_method"][value="qris"]')
+                ->pause(self::STEP_PAUSE_MS)
+                ->click('#pay-button')
+                ->waitUsing(15, 300, function () use ($browser) {
+                    $token = $browser->script('return window.__capturedSnapToken;')[0] ?? null;
+                    return is_string($token) && strlen($token) > 5;
+                })
+                ->pause(4000);
+
+            $capturedToken = $browser->script('return window.__capturedSnapToken;')[0] ?? null;
+            $this->assertNotEmpty($capturedToken, 'Snap Token Midtrans gagal dihasilkan pada TC-PAY-003.');
+        });
+
+        $order = Order::where('users_id_users', $buyer->id_users)->latest('id_orders')->first();
+        $this->assertNotNull($order);
+        $this->createdOrderIds[] = $order->id_orders;
+
+        $payment = Payment::where('orders_id_orders', $order->id_orders)->first();
+        $this->assertNotNull($payment);
+        $this->createdPaymentIds[] = $payment->id_payments;
+        $this->assertSame('pending', $payment->status);
 
         $grossAmount = number_format((float) $order->total_amount, 2, '.', '');
         $payload = [
@@ -414,7 +504,8 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
 
             $browser->visit('/pesanan-saya/' . $order->id_orders)
                 ->waitFor('#badge-payment', 5)
-                ->assertSeeIn('#badge-payment', 'EXPIRED');
+                ->assertSeeIn('#badge-payment', 'EXPIRED')
+                ->pause(self::RESULT_PAUSE_MS);
         });
     }
 
@@ -425,7 +516,8 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
      */
     public function testTcPay004WebhookCancelMarksPaymentFailedAndOrderCancelled(): void
     {
-        $buyer = $this->createDummyBuyer('04');
+        $plainPassword = 'password123';
+        $buyer = $this->createDummyBuyer('04', $plainPassword);
         [$productId, $batch] = $this->createDummyProductWithStock($buyer, '04', 8, 50000);
         [$order, $payment] = $this->createPendingDigitalOrder($buyer, $productId, 'CANCEL-04', 2, 50000);
 
@@ -444,6 +536,18 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
         $this->assertSame('failed', $payment->fresh()->status);
         $this->assertSame('Dibatalkan', $order->fresh()->status_pesanan);
         $this->assertEquals(8, (float) $batch->fresh()->stock);
+
+        $this->browse(function (Browser $browser) use ($buyer, $plainPassword, $order) {
+            $this->loginAsBuyer($browser, $buyer, $plainPassword);
+
+            $browser->visit('/pesanan-saya/' . $order->id_orders)
+                ->waitFor('#badge-payment', 5)
+                ->pause(self::STEP_PAUSE_MS)
+                ->assertSee($order->order_number)
+                ->assertSee('Gagal / Dibatalkan')
+                ->assertSeeIn('#badge-payment', 'FAILED')
+                ->pause(self::RESULT_PAUSE_MS);
+        });
     }
 
     /**
@@ -454,7 +558,8 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
      */
     public function testTcPay005WebhookRejectsInvalidSignatureIncompletePayloadAndUnknownOrder(): void
     {
-        $buyer = $this->createDummyBuyer('05');
+        $plainPassword = 'password123';
+        $buyer = $this->createDummyBuyer('05', $plainPassword);
         [$productId, $batch] = $this->createDummyProductWithStock($buyer, '05', 10, 50000);
         [$order, $payment] = $this->createPendingDigitalOrder($buyer, $productId, 'SEC-05', 2, 50000);
 
@@ -486,6 +591,19 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
             'signature_key' => $this->makeValidSignature($unknownOrderId, '200', $grossAmount),
         ]);
         $this->assertSame(404, $resNotFound->status());
+
+        // 4. Verifikasi visual di UI pembeli bahwa pesanan tetap PENDING (tidak berhasil dibobol jadi PAID)
+        $this->browse(function (Browser $browser) use ($buyer, $plainPassword, $order) {
+            $this->loginAsBuyer($browser, $buyer, $plainPassword);
+
+            $browser->visit('/pesanan-saya/' . $order->id_orders)
+                ->waitFor('#badge-payment', 5)
+                ->pause(self::STEP_PAUSE_MS)
+                ->assertSee($order->order_number)
+                ->assertSee('Menunggu Pembayaran (QRIS)')
+                ->assertSeeIn('#badge-payment', 'PENDING')
+                ->pause(self::RESULT_PAUSE_MS);
+        });
     }
 
     /**
@@ -505,11 +623,14 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
 
             $browser->visit('/pembeli/checkout')
                 ->waitFor('#pay-button', 5)
+                ->pause(self::STEP_PAUSE_MS)
                 ->click('input[name="payment_method"][value="cod"]')
+                ->pause(self::STEP_PAUSE_MS)
                 ->click('#pay-button')
                 ->waitFor('#badge-payment', 10)
                 ->assertSee('Status Pesanan #')
-                ->assertSeeIn('#badge-payment', 'PENDING');
+                ->assertSeeIn('#badge-payment', 'PENDING')
+                ->pause(self::RESULT_PAUSE_MS);
         });
 
         $order = Order::where('users_id_users', $buyer->id_users)->latest('id_orders')->first();
@@ -521,5 +642,199 @@ class Pbi15PaymentGatewayTest extends DuskTestCase
             'payment_method' => 'COD',
             'status' => 'pending',
         ]);
+    }
+
+    /**
+     * TC-PAY-007 (Positif End-to-End - Pesanan Berhasil Menggunakan Virtual Account):
+     * Pembeli memilih metode Virtual Account (BCA/Mandiri/BRI) di checkout, memperoleh Snap Token,
+     * lalu pembayaran dilunasi via webhook 'settlement' -> status payment 'paid', order 'Dibayar',
+     * stok FIFO berkurang, dan halaman detail pesanan menampilkan badge PAID.
+     */
+    public function testTcPay007CheckoutVirtualAccountAndSettlementCompletesOrder(): void
+    {
+        $plainPassword = 'password123';
+        $buyer = $this->createDummyBuyer('07', $plainPassword);
+        [$productId, $batch] = $this->createDummyProductWithStock($buyer, '07', 10, 50000);
+        $this->addProductToCart($buyer, $productId, 2);
+
+        $this->browse(function (Browser $browser) use ($buyer, $plainPassword) {
+            $this->loginAsBuyer($browser, $buyer, $plainPassword);
+
+            $browser->visit('/pembeli/checkout')
+                ->waitFor('#pay-button', 5)
+                ->assertSee('Konfirmasi Pesanan & Pembayaran')
+                ->pause(self::STEP_PAUSE_MS);
+
+            // Bungkus window.snap.pay agar snap_token tetap terverifikasi sekaligus menampilkan pop-up Midtrans VA asli
+            $browser->script("
+                window.__capturedSnapToken = null;
+                if (window.snap && typeof window.snap.pay === 'function') {
+                    const __origSnapPay = window.snap.pay.bind(window.snap);
+                    window.snap.pay = function(token, callbacks) {
+                        window.__capturedSnapToken = token;
+                        return __origSnapPay(token, callbacks);
+                    };
+                } else {
+                    window.snap = window.snap || {};
+                    window.snap.pay = function(token, callbacks) {
+                        window.__capturedSnapToken = token;
+                    };
+                }
+            ");
+
+            $browser->click('input[name="payment_method"][value="va"]')
+                ->pause(self::STEP_PAUSE_MS)
+                ->click('#pay-button')
+                ->waitUsing(15, 300, function () use ($browser) {
+                    $token = $browser->script('return window.__capturedSnapToken;')[0] ?? null;
+                    return is_string($token) && strlen($token) > 5;
+                })
+                ->pause(self::RESULT_PAUSE_MS);
+
+            $capturedToken = $browser->script('return window.__capturedSnapToken;')[0] ?? null;
+            $this->assertNotEmpty($capturedToken, 'Snap Token Midtrans untuk Virtual Account gagal dihasilkan.');
+        });
+
+        $order = Order::where('users_id_users', $buyer->id_users)->latest('id_orders')->first();
+        $this->assertNotNull($order);
+        $this->createdOrderIds[] = $order->id_orders;
+
+        $payment = Payment::where('orders_id_orders', $order->id_orders)->first();
+        $this->assertNotNull($payment);
+        $this->createdPaymentIds[] = $payment->id_payments;
+        $this->assertSame('Virtual Account', $payment->payment_method);
+        $this->assertSame('pending', $payment->status);
+        $this->assertDatabaseMissing('carts', ['users_id_users' => $buyer->id_users]);
+
+        $grossAmount = number_format((float) $order->total_amount, 2, '.', '');
+        $payload = [
+            'order_id' => $order->order_number,
+            'status_code' => '200',
+            'gross_amount' => $grossAmount,
+            'payment_type' => 'bank_transfer',
+            'transaction_status' => 'settlement',
+            'fraud_status' => 'accept',
+            'transaction_id' => self::PREFIX . 'TRX-VA-07',
+            'signature_key' => $this->makeValidSignature($order->order_number, '200', $grossAmount),
+        ];
+
+        $response = Http::post($this->webhookUrl(), $payload);
+        $this->assertSame(200, $response->status());
+
+        $payment->refresh();
+        $order->refresh();
+        $batch->refresh();
+
+        $this->assertSame('paid', $payment->status);
+        $this->assertSame(self::PREFIX . 'TRX-VA-07', $payment->payment_gateway_inv_id);
+        $this->assertSame('Dibayar', $order->status_pesanan);
+        $this->assertEquals(8, (float) $batch->stock);
+
+        $this->browse(function (Browser $browser) use ($buyer, $plainPassword, $order) {
+            $this->loginAsBuyer($browser, $buyer, $plainPassword);
+
+            $browser->visit('/pesanan-saya/' . $order->id_orders)
+                ->waitFor('#badge-payment', 5)
+                ->assertSee($order->order_number)
+                ->assertSeeIn('#badge-payment', 'PAID')
+                ->pause(self::RESULT_PAUSE_MS);
+        });
+    }
+
+    /**
+     * TC-PAY-008 (Positif End-to-End - Pesanan Berhasil Menggunakan QRIS):
+     * Pembeli memilih metode QRIS di checkout, memperoleh Snap Token,
+     * lalu pembayaran dilunasi via webhook 'settlement' -> status payment 'paid', order 'Dibayar',
+     * stok FIFO berkurang, dan halaman detail pesanan menampilkan badge PAID.
+     */
+    public function testTcPay008CheckoutQrisAndSettlementCompletesOrder(): void
+    {
+        $plainPassword = 'password123';
+        $buyer = $this->createDummyBuyer('08', $plainPassword);
+        [$productId, $batch] = $this->createDummyProductWithStock($buyer, '08', 10, 50000);
+        $this->addProductToCart($buyer, $productId, 2);
+
+        $this->browse(function (Browser $browser) use ($buyer, $plainPassword) {
+            $this->loginAsBuyer($browser, $buyer, $plainPassword);
+
+            $browser->visit('/pembeli/checkout')
+                ->waitFor('#pay-button', 5)
+                ->assertSee('Konfirmasi Pesanan & Pembayaran')
+                ->pause(self::STEP_PAUSE_MS);
+
+            // Bungkus window.snap.pay agar snap_token tetap terverifikasi sekaligus menampilkan pop-up Midtrans QRIS asli
+            $browser->script("
+                window.__capturedSnapToken = null;
+                if (window.snap && typeof window.snap.pay === 'function') {
+                    const __origSnapPay = window.snap.pay.bind(window.snap);
+                    window.snap.pay = function(token, callbacks) {
+                        window.__capturedSnapToken = token;
+                        return __origSnapPay(token, callbacks);
+                    };
+                } else {
+                    window.snap = window.snap || {};
+                    window.snap.pay = function(token, callbacks) {
+                        window.__capturedSnapToken = token;
+                    };
+                }
+            ");
+
+            $browser->click('input[name="payment_method"][value="qris"]')
+                ->pause(self::STEP_PAUSE_MS)
+                ->click('#pay-button')
+                ->waitUsing(15, 300, function () use ($browser) {
+                    $token = $browser->script('return window.__capturedSnapToken;')[0] ?? null;
+                    return is_string($token) && strlen($token) > 5;
+                })
+                ->pause(self::RESULT_PAUSE_MS);
+
+            $capturedToken = $browser->script('return window.__capturedSnapToken;')[0] ?? null;
+            $this->assertNotEmpty($capturedToken, 'Snap Token Midtrans untuk QRIS gagal dihasilkan.');
+        });
+
+        $order = Order::where('users_id_users', $buyer->id_users)->latest('id_orders')->first();
+        $this->assertNotNull($order);
+        $this->createdOrderIds[] = $order->id_orders;
+
+        $payment = Payment::where('orders_id_orders', $order->id_orders)->first();
+        $this->assertNotNull($payment);
+        $this->createdPaymentIds[] = $payment->id_payments;
+        $this->assertSame('QRIS', $payment->payment_method);
+        $this->assertSame('pending', $payment->status);
+        $this->assertDatabaseMissing('carts', ['users_id_users' => $buyer->id_users]);
+
+        $grossAmount = number_format((float) $order->total_amount, 2, '.', '');
+        $payload = [
+            'order_id' => $order->order_number,
+            'status_code' => '200',
+            'gross_amount' => $grossAmount,
+            'payment_type' => 'qris',
+            'transaction_status' => 'settlement',
+            'fraud_status' => 'accept',
+            'transaction_id' => self::PREFIX . 'TRX-QRIS-08',
+            'signature_key' => $this->makeValidSignature($order->order_number, '200', $grossAmount),
+        ];
+
+        $response = Http::post($this->webhookUrl(), $payload);
+        $this->assertSame(200, $response->status());
+
+        $payment->refresh();
+        $order->refresh();
+        $batch->refresh();
+
+        $this->assertSame('paid', $payment->status);
+        $this->assertSame(self::PREFIX . 'TRX-QRIS-08', $payment->payment_gateway_inv_id);
+        $this->assertSame('Dibayar', $order->status_pesanan);
+        $this->assertEquals(8, (float) $batch->stock);
+
+        $this->browse(function (Browser $browser) use ($buyer, $plainPassword, $order) {
+            $this->loginAsBuyer($browser, $buyer, $plainPassword);
+
+            $browser->visit('/pesanan-saya/' . $order->id_orders)
+                ->waitFor('#badge-payment', 5)
+                ->assertSee($order->order_number)
+                ->assertSeeIn('#badge-payment', 'PAID')
+                ->pause(self::RESULT_PAUSE_MS);
+        });
     }
 }

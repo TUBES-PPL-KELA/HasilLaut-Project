@@ -5,7 +5,7 @@
     $shipmentStatus = strtolower((string) ($order->shipment->status ?? 'packed'));
     $rawPaymentStatus = strtolower((string) ($order->payment->status ?? $order->status_pesanan ?? 'unpaid'));
     $paymentStatusUpper = strtoupper($rawPaymentStatus);
-    $rawMethod = strtoupper((string) ($order->payment->method ?? $order->payment_method ?? 'COD'));
+    $rawMethod = strtoupper((string) ($order->payment->payment_method ?? $order->payment->method ?? $order->payment_method ?? 'COD'));
     $isCod = str_contains($rawMethod, 'COD');
 
     // Pemetaan status pengiriman ke 5 tahap referensi
@@ -113,14 +113,20 @@
 
     $paymentMethodLabel = $isCod
         ? 'Cash on Delivery (COD)'
-        : ($order->payment->method ?? $order->payment_method ?? 'Transfer / Digital');
+        : ($order->payment->payment_method ?? $order->payment->method ?? $order->payment_method ?? 'Transfer / Digital');
 
     if ($isDelivered) {
         $paymentStatusLabel = 'Lunas Diterima Kurir';
     } elseif ($paymentStatusUpper === 'PAID' || $paymentStatusUpper === 'SETTLEMENT') {
         $paymentStatusLabel = 'Lunas';
+    } elseif ($paymentStatusUpper === 'EXPIRED') {
+        $paymentStatusLabel = 'Kedaluwarsa (Dibatalkan)';
+    } elseif ($paymentStatusUpper === 'FAILED') {
+        $paymentStatusLabel = 'Gagal / Dibatalkan';
     } elseif ($isCod) {
         $paymentStatusLabel = $isTrackable ? 'Menunggu COD (Siapkan Uang Pas)' : 'Menunggu COD (Bayar ke Kurir)';
+    } elseif ($paymentStatusUpper === 'PENDING') {
+        $paymentStatusLabel = 'Menunggu Pembayaran (' . $paymentMethodLabel . ')';
     } else {
         $paymentStatusLabel = $paymentStatusUpper;
     }

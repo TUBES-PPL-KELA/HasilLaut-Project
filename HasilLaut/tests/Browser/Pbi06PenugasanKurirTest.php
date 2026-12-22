@@ -402,11 +402,11 @@ class Pbi06PenugasanKurirTest extends DuskTestCase
                 ->assertSee($order->order_number)
                 ->pause(self::STEP_PAUSE_MS)
                 ->select('#kurir_detail_id', (string) $courierB->id_kurir_detail)
-                ->pause(self::STEP_PAUSE_MS)
+                ->pause(self::STEP_PAUSE_MS + 3000)
                 ->press('Ganti Kurir')
                 ->waitForText('berhasil ditugaskan', 10)
                 ->assertSee("Kurir {$courierBUser->name} berhasil ditugaskan untuk pesanan {$order->order_number}.")
-                ->pause(self::RESULT_PAUSE_MS);
+                ->pause(self::RESULT_PAUSE_MS + 3000);
         });
 
         $courierA->refresh();

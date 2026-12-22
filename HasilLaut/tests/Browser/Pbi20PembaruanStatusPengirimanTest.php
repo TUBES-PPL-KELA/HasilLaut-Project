@@ -29,6 +29,23 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
 {
     private const PREFIX = 'DUSK-PBI20-';
 
+    /**
+     * Jeda antar tahap (ms) agar alur pengujian di browser mudah diamati saat demo/audit.
+     */
+    private const STEP_PAUSE_MS = 2500;
+
+    /**
+     * Jeda di akhir tampilan hasil (ms) sebelum browser ditutup.
+     */
+    private const RESULT_PAUSE_MS = 6000;
+
+    /**
+     * Set false agar data hasil testing & foto PoD tetap tersimpan di database (tidak dihapus otomatis).
+     */
+    private const CLEANUP_TEST_DATA = false;
+
+    private string $runId = '';
+
     /** @var array<int> */
     private array $createdUserIds = [];
 
@@ -50,12 +67,19 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->cleanupTestData();
+        $this->runId = date('His');
+
+        if (self::CLEANUP_TEST_DATA) {
+            $this->cleanupTestData();
+        }
     }
 
     protected function tearDown(): void
     {
-        $this->cleanupTestData();
+        if (self::CLEANUP_TEST_DATA) {
+            $this->cleanupTestData();
+        }
+
         parent::tearDown();
     }
 
@@ -147,9 +171,11 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
 
     private function createDummyUser(string $role, string $suffix, string $plainPassword = 'password123'): User
     {
+        $uniqueSuffix = $suffix . '-' . $this->runId;
+
         $user = new User();
-        $user->name = self::PREFIX . strtoupper($role) . '-' . $suffix;
-        $user->username = self::PREFIX . $role . '-' . $suffix;
+        $user->name = self::PREFIX . strtoupper($role) . '-' . $uniqueSuffix;
+        $user->username = self::PREFIX . $role . '-' . $uniqueSuffix;
         $user->password = Hash::make($plainPassword);
         $user->role = $role;
         $user->save();
@@ -201,8 +227,10 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
         string $paymentMethod = 'COD',
         string $paymentStatus = 'pending'
     ): array {
+        $uniqueSuffix = $suffix . '-' . $this->runId;
+
         $order = new Order();
-        $order->order_number = self::PREFIX . 'ORD-' . $suffix;
+        $order->order_number = self::PREFIX . 'ORD-' . $uniqueSuffix;
         $order->is_pangandaran_area = 1;
         $order->subtotal_amount = 90000;
         $order->shipping_cost = 15000;
@@ -218,7 +246,7 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
         $this->createdOrderIds[] = $order->id_orders;
 
         $payment = new Payment();
-        $payment->payment_gateway_inv_id = self::PREFIX . 'INV-' . $suffix;
+        $payment->payment_gateway_inv_id = self::PREFIX . 'INV-' . $uniqueSuffix;
         $payment->payment_method = $paymentMethod;
         $payment->amount = 105000;
         $payment->status = $paymentStatus;
@@ -251,10 +279,13 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
 
         $browser->visit('/login')
             ->waitFor('input[name="username"]', 5)
+            ->pause(800)
             ->type('username', $kurirUser->username)
             ->type('password', $plainPassword)
+            ->pause(1000)
             ->press('button[type="submit"]')
-            ->waitForLocation('/kurir/tugas-pengiriman', 10);
+            ->waitForLocation('/kurir/tugas-pengiriman', 10)
+            ->pause(1200);
     }
 
     /**
@@ -277,11 +308,13 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
             $browser->assertSee('Tugas Pengiriman Aktif')
                 ->assertSee($order->order_number)
                 ->waitFor($pickupBtnSelector, 5)
+                ->pause(self::STEP_PAUSE_MS)
                 ->click($pickupBtnSelector)
                 ->waitForText('Status diperbarui menjadi "Sedang Dikirim"', 10)
                 ->assertPathIs('/kurir/tugas-pengiriman')
                 ->assertSee('Dalam Perjalanan')
-                ->assertSee('Konfirmasi Selesai & COD');
+                ->assertSee('Konfirmasi Selesai & COD')
+                ->pause(self::RESULT_PAUSE_MS);
         });
 
         $shipment->refresh();
@@ -314,13 +347,15 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
                 ->waitFor('#konfirmasi-serah-terima', 5)
                 ->assertSee('Status: Dalam Perjalanan ke Lokasi')
                 ->assertSee('1. Pesanan Dikirim (Terkonfirmasi)')
+                ->pause(self::STEP_PAUSE_MS)
                 ->attach('#pod_photo', $podFixturePath)
-                ->pause(500)
+                ->pause(self::STEP_PAUSE_MS)
                 ->press('2. Konfirmasi "Pesanan Sudah Sampai"')
                 ->waitForText('Serah terima dikonfirmasi! Pesanan selesai', 10)
                 ->assertSee('Status: Pesanan Telah Sampai (Selesai)')
                 ->assertSee('2. Pesanan Sudah Sampai (Serah Terima Selesai)')
-                ->assertSee('Foto Bukti Serah Terima (PoD):');
+                ->assertSee('Foto Bukti Serah Terima (PoD):')
+                ->pause(self::RESULT_PAUSE_MS);
         });
 
         $shipment->refresh();
@@ -356,11 +391,13 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
                 ->assertSee('Status: Menunggu Kurir (Siap Diambil)')
                 ->assertSee('2. Konfirmasi "Pesanan Sudah Sampai" (Selesaikan Tahap 1 dulu)')
                 ->assertDisabled('#konfirmasi-serah-terima button[type="button"]')
+                ->pause(self::STEP_PAUSE_MS)
                 ->press('1. Konfirmasi "Pesanan Dikirim"')
                 ->waitForText('Status diperbarui menjadi "Sedang Dikirim"', 10)
                 ->assertSee('Status: Dalam Perjalanan ke Lokasi')
                 ->assertPresent('#pod_photo')
-                ->assertSee('2. Konfirmasi "Pesanan Sudah Sampai"');
+                ->assertSee('2. Konfirmasi "Pesanan Sudah Sampai"')
+                ->pause(self::RESULT_PAUSE_MS);
         });
 
         $shipment->refresh();
@@ -389,11 +426,13 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
 
             $browser->visit('/kurir/tugas-pengiriman/' . $order->id_orders)
                 ->waitFor('#konfirmasi-serah-terima', 5)
+                ->pause(self::STEP_PAUSE_MS)
                 ->attach('#pod_photo', $invalidFilePath)
-                ->pause(500)
+                ->pause(self::STEP_PAUSE_MS)
                 ->press('2. Konfirmasi "Pesanan Sudah Sampai"')
                 ->waitForText('Bukti serah terima harus berupa file gambar.', 10)
-                ->assertPathIs('/kurir/tugas-pengiriman/' . $order->id_orders);
+                ->assertPathIs('/kurir/tugas-pengiriman/' . $order->id_orders)
+                ->pause(self::RESULT_PAUSE_MS);
         });
 
         $shipment->refresh();
@@ -418,9 +457,11 @@ class Pbi20PembaruanStatusPengirimanTest extends DuskTestCase
 
             $browser->visit('/kurir/tugas-pengiriman/' . $order->id_orders)
                 ->waitFor('#konfirmasi-serah-terima', 5)
-                ->press('2. Konfirmasi "Pesanan Telah Sampai"')
+                ->pause(self::STEP_PAUSE_MS)
+                ->press('2. Konfirmasi "Pesanan Sudah Sampai"')
                 ->waitForText('Foto bukti serah terima (PoD) wajib dilampirkan', 10)
-                ->assertPathIs('/kurir/tugas-pengiriman/' . $order->id_orders);
+                ->assertPathIs('/kurir/tugas-pengiriman/' . $order->id_orders)
+                ->pause(self::RESULT_PAUSE_MS);
         });
 
         $shipment->refresh();
