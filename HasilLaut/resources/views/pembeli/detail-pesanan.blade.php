@@ -168,20 +168,22 @@
             ?? $order->payment_method
             ?? 'Transfer / Digital');
 
-    if ($isDelivered && !$isRefundRequested) {
+   if ($isDelivered && !$isRefundRequested) {
         $paymentStatusLabel = 'Lunas Diterima Kurir';
     } elseif ($paymentStatusUpper === 'PAID' || $paymentStatusUpper === 'SETTLEMENT') {
         $paymentStatusLabel = 'Lunas';
     } elseif ($isExpired) {
-        $paymentStatusLabel = 'Kedaluwarsa / Dibatalkan';
+        $paymentStatusLabel = 'Kedaluwarsa (Dibatalkan)';
     } elseif ($isRefunded) {
         $paymentStatusLabel = 'Refunded (Dana Dikembalikan)';
     } elseif ($isRefundRequested) {
         $paymentStatusLabel = 'Pengajuan Refund Diproses';
     } elseif ($isCancelledOrFailed) {
-        $paymentStatusLabel = 'Dibatalkan / Gagal';
+        $paymentStatusLabel = 'Gagal / Dibatalkan';
     } elseif ($isCod) {
         $paymentStatusLabel = $isTrackable ? 'Menunggu COD (Siapkan Uang Pas)' : 'Menunggu COD (Bayar ke Kurir)';
+    } elseif ($paymentStatusUpper === 'PENDING') {
+        $paymentStatusLabel = 'Menunggu Pembayaran (' . $paymentMethodLabel . ')';
     } else {
         $paymentStatusLabel = $paymentStatusUpper;
     }
