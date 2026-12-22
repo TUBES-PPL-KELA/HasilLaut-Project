@@ -5,8 +5,24 @@
     $shipmentStatus = strtolower((string) ($order->shipment->status ?? 'packed'));
     $rawPaymentStatus = strtolower((string) ($order->payment->status ?? $order->status_pesanan ?? 'unpaid'));
     $paymentStatusUpper = strtoupper($rawPaymentStatus);
-    $rawMethod = strtoupper((string) ($order->payment->payment_method ?? $order->payment->method ?? $order->payment_method ?? 'COD'));
+    $orderStatusUpper = strtoupper((string) ($order->status_pesanan ?? ''));
+
+    $rawMethod = strtoupper((string) (
+        $order->payment->payment_method
+        ?? $order->payment->method
+        ?? $order->payment_method
+        ?? 'COD'
+    ));
     $isCod = str_contains($rawMethod, 'COD');
+
+    $cancelledTokens = ['CANCELLED', 'CANCELED', 'DIBATALKAN', 'BATAL'];
+    $failedTokens = ['FAILED', 'GAGAL'];
+    $isExpired = $paymentStatusUpper === 'EXPIRED' || $orderStatusUpper === 'EXPIRED';
+    $isRefunded = $paymentStatusUpper === 'REFUNDED' || $orderStatusUpper === 'REFUNDED';
+    $isRefundRequested = $paymentStatusUpper === 'REFUND_REQUESTED' || $orderStatusUpper === 'REFUND_REQUESTED';
+    $isCancelledOrFailed = in_array($paymentStatusUpper, array_merge($cancelledTokens, $failedTokens), true)
+        || in_array($orderStatusUpper, array_merge($cancelledTokens, $failedTokens), true);
+    $isClosedOrCancelled = $isExpired || $isCancelledOrFailed || $isRefunded;
 
     // Pemetaan status pengiriman ke 5 tahap referensi
     $stageMap = [
@@ -49,11 +65,45 @@
     ];
 
     $stage = $stageMap[$shipmentStatus] ?? $stageMap['packed'];
+    if ($isExpired) {
+        $stage = [
+            'step'  => $stage['step'],
+            'badge' => 'Status: Kedaluwarsa / Dibatalkan (EXPIRED)',
+            'icon'  => 'bi-exclamation-circle',
+            'desc'  => 'Batas waktu pembayaran pesanan ini telah berakhir sehingga pesanan dibatalkan otomatis.',
+        ];
+    } elseif ($isRefunded) {
+        $stage = [
+            'step'  => $stage['step'],
+            'badge' => 'Status: Dana Dikembalikan (REFUNDED)',
+            'icon'  => 'bi-arrow-counterclockwise',
+            'desc'  => 'Pembayaran untuk pesanan ini telah dikembalikan (refunded).',
+        ];
+    } elseif ($isRefundRequested) {
+        $stage = [
+            'step'  => $stage['step'],
+            'badge' => 'Status: Pengajuan Refund Diproses',
+            'icon'  => 'bi-arrow-counterclockwise',
+            'desc'  => 'Pengajuan refund untuk pesanan ini sudah diterima dan sedang diproses.',
+        ];
+    } elseif ($isCancelledOrFailed) {
+        $stage = [
+            'step'  => $stage['step'],
+            'badge' => 'Status: Pesanan Dibatalkan / Gagal',
+            'icon'  => 'bi-x-circle',
+            'desc'  => 'Pesanan ini telah dibatalkan atau pembayarannya tidak berhasil diproses.',
+        ];
+    }
+
     $currentStep = $stage['step'];
 
-    $isTrackable = in_array($shipmentStatus, ['assigned', 'picked_up', 'in_transit'], true);
-    $isDelivered = $shipmentStatus === 'delivered';
-    $isPreparing = in_array($shipmentStatus, ['pending', 'packed'], true);
+    $isTrackable = !$isClosedOrCancelled && in_array($shipmentStatus, ['assigned', 'picked_up', 'in_transit'], true);
+    $isDelivered = !$isClosedOrCancelled && $shipmentStatus === 'delivered';
+    $isPreparing = !$isClosedOrCancelled && in_array($shipmentStatus, ['pending', 'packed'], true);
+    $canRequestRefund = !$isCod
+        && !$isClosedOrCancelled
+        && !$isRefundRequested
+        && in_array($paymentStatusUpper, ['PAID', 'SETTLEMENT'], true);
 
     $createdAtLabel = ($order->created_at?->format('d M, H:i') ?? '15 Okt, 06:20') . ' WIB';
     $step2Sub = $currentStep > 2 ? 'Selesai Dikemas' : 'Pesanan dikemas';
@@ -113,15 +163,22 @@
 
     $paymentMethodLabel = $isCod
         ? 'Cash on Delivery (COD)'
-        : ($order->payment->payment_method ?? $order->payment->method ?? $order->payment_method ?? 'Transfer / Digital');
+        : ($order->payment->payment_method
+            ?? $order->payment->method
+            ?? $order->payment_method
+            ?? 'Transfer / Digital');
 
-    if ($isDelivered) {
+   if ($isDelivered && !$isRefundRequested) {
         $paymentStatusLabel = 'Lunas Diterima Kurir';
     } elseif ($paymentStatusUpper === 'PAID' || $paymentStatusUpper === 'SETTLEMENT') {
         $paymentStatusLabel = 'Lunas';
-    } elseif ($paymentStatusUpper === 'EXPIRED') {
+    } elseif ($isExpired) {
         $paymentStatusLabel = 'Kedaluwarsa (Dibatalkan)';
-    } elseif ($paymentStatusUpper === 'FAILED') {
+    } elseif ($isRefunded) {
+        $paymentStatusLabel = 'Refunded (Dana Dikembalikan)';
+    } elseif ($isRefundRequested) {
+        $paymentStatusLabel = 'Pengajuan Refund Diproses';
+    } elseif ($isCancelledOrFailed) {
         $paymentStatusLabel = 'Gagal / Dibatalkan';
     } elseif ($isCod) {
         $paymentStatusLabel = $isTrackable ? 'Menunggu COD (Siapkan Uang Pas)' : 'Menunggu COD (Bayar ke Kurir)';
@@ -231,6 +288,18 @@
             <span id="badge-payment" class="sr-only">{{ $paymentStatusUpper }}</span>
         </div>
 
+        @if(session('success'))
+            <div class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl px-4 py-3 text-xs sm:text-sm mb-4">
+                {{ session('success') }}
+            </div>
+        @endif
+
+        @if(session('error'))
+            <div class="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl px-4 py-3 text-xs sm:text-sm mb-4">
+                {{ session('error') }}
+            </div>
+        @endif
+
         {{-- Banner Status Utama --}}
         <div class="pbi16-banner p-5 sm:p-6 mb-5">
             <div class="pbi16-banner-pill mb-3">
@@ -241,6 +310,39 @@
                 {{ $stage['desc'] }}
             </p>
         </div>
+
+        @if($isClosedOrCancelled)
+            <div id="order-cancelled-expired-alert" class="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl px-4 py-3.5 text-xs sm:text-sm mb-5">
+                <span class="font-bold">{{ $paymentStatusLabel }}:</span>
+                <span>
+                    @if($isExpired)
+                        Pesanan dibatalkan otomatis karena melewati batas waktu pembayaran (Expired) dan tidak dilanjutkan ke pengiriman.
+                    @elseif($isRefunded)
+                        Dana pembayaran pesanan ini telah dikembalikan (Refunded).
+                    @else
+                        Pesanan dibatalkan / tidak dilanjutkan ke proses pengiriman.
+                    @endif
+                </span>
+            </div>
+        @endif
+
+        @if($canRequestRefund && \Illuminate\Support\Facades\Route::has('buyer.orders.refund'))
+            <div id="refund-action-box" class="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <p class="text-sm font-bold text-slate-900 mb-0.5">Pengajuan Refund Pembayaran</p>
+                    <p class="text-xs text-slate-600 mb-0">Jika ada kendala pada pesanan non-COD yang sudah dibayar, kirim pengajuan refund langsung dari halaman ini.</p>
+                </div>
+                <form action="{{ route('buyer.orders.refund', $order->id_orders) }}" method="POST" class="shrink-0">
+                    @csrf
+                    <button type="submit"
+                            onclick="return confirm('Yakin ingin mengajukan refund untuk pesanan #{{ $order->order_number }}?')"
+                            class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 py-2.5 transition">
+                        <i class="bi bi-arrow-counterclockwise"></i>
+                        <span>Ajukan Refund</span>
+                    </button>
+                </form>
+            </div>
+        @endif
 
         {{-- Stepper 5 Tahap Horizontal --}}
         <div class="pbi16-card p-5 sm:p-6 mb-5 overflow-x-auto">
@@ -272,7 +374,7 @@
             </div>
         </div>
 
-        {{-- Info Persiapan Hub (Saat pending / packed) --}}
+        {{-- Info Persiapan Hub (Saat pending / packed & belum dibatalkan/kedaluwarsa/refunded) --}}
         @if($isPreparing)
             <div id="hub-preparation-info" class="bg-sky-50/90 border border-sky-200/80 text-slate-700 rounded-2xl px-4 py-3.5 text-xs sm:text-sm mb-5">
                 <span class="font-bold text-slate-900">Estimasi Persiapan di Hub:</span>
@@ -280,7 +382,7 @@
             </div>
         @endif
 
-        {{-- Peta Real-Time & Info Kurir (Saat assigned / picked_up / in_transit) --}}
+        {{-- Peta Real-Time & Info Kurir (Saat assigned / picked_up / in_transit & belum dibatalkan/kedaluwarsa/refunded) --}}
         @if($isTrackable)
             <div id="live-map-container" class="pbi16-card p-5 sm:p-6 mb-5 space-y-4">
                 <div class="flex items-center gap-2">
@@ -422,7 +524,7 @@
                     </div>
                     <div class="flex items-center justify-between gap-2">
                         <dt class="text-slate-400 font-normal">Status Pembayaran</dt>
-                        <dd class="font-bold text-right mb-0 {{ $isDelivered ? 'text-emerald-600' : 'pbi16-brand-teal' }}">
+                        <dd class="font-bold text-right mb-0 {{ $isDelivered ? 'text-emerald-600' : ($isClosedOrCancelled ? 'text-rose-600' : 'pbi16-brand-teal') }}">
                             @if($isDelivered)
                                 <i class="bi bi-check-circle-fill mr-0.5"></i>
                             @endif

@@ -384,6 +384,7 @@
             .footer-bottom { flex-direction: column; }
         }
     </style>
+    @include('partials.pwa-head')
 </head>
 <body>
     <header class="site-header">

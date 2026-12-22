@@ -6,6 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>HasilLaut | Hasil Laut Segar Indonesia</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @include('partials.pwa-head')
 </head>
 <body class="min-h-screen bg-slate-50 font-sans text-slate-700 antialiased">
     <header class="border-b border-slate-200 bg-white">

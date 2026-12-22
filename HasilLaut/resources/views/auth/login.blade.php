@@ -12,6 +12,7 @@
     <style>
         body { font-family: 'Plus Jakarta Sans', sans-serif; }
     </style>
+      @include('partials.pwa-head')
 </head>
 <body class="min-h-screen bg-[#f4f8f9] text-[#013137] antialiased selection:bg-[#297376] selection:text-white">
 

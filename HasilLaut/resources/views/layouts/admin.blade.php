@@ -10,6 +10,7 @@
     <style>
         body { font-family: 'Poppins', sans-serif; background-color: #F8FAFC; color: #013137; }
     </style>
+    @include('partials.pwa-head')
 </head>
 <body class="bg-[#F8FAFC] text-[#013137] antialiased">
     <div class="min-h-screen flex flex-col lg:flex-row">
